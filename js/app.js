@@ -2,7 +2,7 @@
  * AirDeck Main Entrypoint (v0.1.0).
  * Wires Service Worker, WakeLock, FSM, ConnectionManager, TransferManager, ScreenManager, and UI.
  */
-import { APP_VERSION, isValidRoomCode, normalizeRoomCode } from './config.js';
+import { APP_VERSION, detectIOSBrowserStatus, isValidRoomCode, normalizeRoomCode } from './config.js';
 import { ConnectionManager } from './connection.js';
 import { ConnectionFSM, DiagnosticLogger } from './fsm.js';
 import { ScreenManager } from './screen.js';
@@ -122,6 +122,7 @@ function bootstrap() {
   logger.subscribe((_, allEntries) => ui.renderLogs(allEntries));
 
   logger.info('App', `Avvio AirDeck v${APP_VERSION}`);
+  logger.info('Browser', `Ambiente rilevato: ${detectIOSBrowserStatus()}`);
   registerServiceWorker(logger);
   if (settings.wakeLockEnabled) {
     wakeLockManager.request();

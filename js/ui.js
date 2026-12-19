@@ -2,7 +2,7 @@
  * AirDeck UI Controller — binds DOM controls to ConnectionManager, TransferManager,
  * ScreenManager, WakeLockManager, and DiagnosticLogger.
  */
-import { APP_VERSION, buildRoomUrl, detectDeviceProfile, formatBytes, formatSpeed, normalizeRoomCode } from './config.js';
+import { APP_VERSION, buildRoomUrl, detectDeviceProfile, formatBytes, formatSpeed, isNonSafariIOS, normalizeRoomCode } from './config.js';
 import { ConnectionState } from './fsm.js';
 
 const MODE_LABELS = {
@@ -38,6 +38,10 @@ export class AirDeckUI {
       wakeBadge: document.getElementById('wakelock-badge'),
       installBtn: document.getElementById('btn-install-pwa'),
       insecureBanner: document.getElementById('insecure-banner'),
+      iosBrowserBanner: document.getElementById('ios-browser-banner'),
+      btnIosCopyLink: document.getElementById('btn-ios-copy-link'),
+      iosCopyFeedback: document.getElementById('ios-copy-feedback'),
+      btnIosBannerClose: document.getElementById('btn-ios-banner-close'),
 
       errorCard: document.getElementById('error-card'),
       signalingBanner: document.getElementById('signaling-banner'),
@@ -150,6 +154,7 @@ export class AirDeckUI {
 
     this._initVersion();
     this._checkSecureContext();
+    this._initIOSBrowserBanner();
     this._bindNavigation();
     this._bindPairingControls();
     this._bindFileControls();
@@ -171,6 +176,31 @@ export class AirDeckUI {
     if (!window.isSecureContext) {
       this.el.insecureBanner.classList.remove('hidden');
     }
+  }
+
+  _initIOSBrowserBanner() {
+    if (!this.el.iosBrowserBanner) return;
+    if (!isNonSafariIOS()) return;
+
+    this.el.iosBrowserBanner.classList.remove('hidden');
+
+    this.el.btnIosBannerClose.addEventListener('click', () => {
+      this.el.iosBrowserBanner.classList.add('hidden');
+    });
+
+    this.el.btnIosCopyLink.addEventListener('click', async () => {
+      const url = window.location.href;
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {
+        window.prompt('Copia il link e incollalo su Safari:', url);
+      }
+      this.el.iosCopyFeedback.classList.remove('hidden');
+      clearTimeout(this.el.iosCopyFeedback.__hideTimer);
+      this.el.iosCopyFeedback.__hideTimer = setTimeout(() => {
+        this.el.iosCopyFeedback.classList.add('hidden');
+      }, 3200);
+    });
   }
 
   switchTab(tabId) {

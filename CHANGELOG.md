@@ -3,6 +3,13 @@
 Tutte le modifiche rilevanti a **AirDeck** sono documentate in questo file.
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
+## [0.3.0] - 2026-12-19
+
+### Added
+- **Rilevamento browser non-Safari su iOS/iPadOS (`isNonSafariIOS()`):** rileva `CriOS`, `FxiOS`, `EdgiOS`, `OPiOS`, `DuckDuckGo`, `Brave` (sia da User-Agent che via `navigator.brave`) e l'assenza del token `Safari/` su iPhone/iPad (incluso iPadOS `MacIntel` con `maxTouchPoints > 1`).
+- **Banner di avviso non bloccante:** informa che su iPhone/iPad la condivisione schermo in background richiede Safari, con pulsanti **Copia link** (copia `window.location.href` incluso `?room=...` con feedback *"Link copiato! Incollalo su Safari."*) e **Chiudi (`×`)**.
+- **Log diagnostico ambiente:** il pannello **Tecnico** registra all'avvio `"Ambiente rilevato: iOS - Non-Safari"` / `"Ambiente rilevato: iOS - Safari"` (o la piattaforma desktop/Android corrente).
+
 ## [0.2.1] - 2026-12-19
 
 ### Changed

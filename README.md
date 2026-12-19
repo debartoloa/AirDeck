@@ -1,4 +1,4 @@
-# AirDeck (`v0.2.1`)
+# AirDeck (`v0.3.0`)
 
 **AirDeck** è una **Progressive Web App (PWA)** multipiattaforma (Android, iOS, Windows, macOS, Linux, ChromeOS) progettata per il **trasferimento file bidirezionale**, gli **appunti condivisi** e lo **screen mirroring** tra dispositivi tramite **WebRTC**.
 
@@ -24,7 +24,7 @@ Zero build step, zero framework pesanti: puro HTML5, CSS3 e Vanilla ES6+ Modules
 - **Screen Mirroring (Unidirezionale con cambio ruolo):**
   - Acquisizione schermo via `getDisplayMedia()` con audio di sistema opzionale.
   - Player dedicato con **Schermo Intero (Fullscreen)** e **Picture-in-Picture**.
-  - Rilevazione automatica limiti mobile (es. iOS Safari): disabilita solo la trasmissione mantenendo attiva la ricezione dal PC. Quando la condivisione è attiva sul mittente, supporta **Keep-Alive VoIP via Microfono** (attivo di default su iOS/iPadOS con audio muto di default e pulsante Mute/Unmute sul PC), **Screen Wake Lock** e tolleranza di **3 secondi** sugli stati ICE al rientro in primo piano.
+  - Rilevazione automatica limiti mobile e browser iOS: se aperto su iPhone/iPad con un browser diverso da Safari (`CriOS`, `FxiOS`, `EdgiOS`, `OPiOS`, `DuckDuckGo`, `Brave` / `navigator.brave`), mostra un banner non bloccante con pulsante **Copia link** (incluso `?room=...`) e **Chiudi**, loggando l'ambiente nel pannello **Tecnico**. Quando la condivisione è attiva sul mittente, supporta **Keep-Alive VoIP via Microfono** (attivo di default su iOS/iPadOS con audio muto di default e pulsante Mute/Unmute sul PC), **Screen Wake Lock** e tolleranza di **3 secondi** sugli stati ICE al rientro in primo piano.
 - **Pannello Diagnostico (Modalità Tecnico):**
   - Stato FSM e ICE/WebRTC live, tipo di trasporto rilevato (`P2P Locale`, `P2P Diretto`, `Cloud Relay`), latenza RTT, candidati e traffico TX/RX.
   - Log degli eventi in tempo reale (copiabile/pulibile).
@@ -99,7 +99,7 @@ chmod +x tests/run_all.sh
 ./tests/run_all.sh
 ```
 
-Verifica integrità file PWA, validità JSON/manifest, allineamento versione `0.2.1`, sintassi JS (`node --check`), unit test ES modules (`node tests/unit_tests.mjs`), raggiungibilità CDN e servibilità HTTP locale.
+Verifica integrità file PWA, validità JSON/manifest, allineamento versione `0.3.0`, sintassi JS (`node --check`), unit test ES modules (`node tests/unit_tests.mjs`), raggiungibilità CDN e servibilità HTTP locale.
 
 ---
 

@@ -2,7 +2,7 @@
  * AirDeck core configuration and pure utility helpers.
  * Version must remain aligned across sw.js, index.html, CHANGELOG.md, README.md, and Git tag.
  */
-export const APP_VERSION = '0.2.1';
+export const APP_VERSION = '0.3.0';
 export const APP_NAME = 'AirDeck';
 
 export const ROOM_PREFIX = 'airdeck-room-';
@@ -121,6 +121,45 @@ export function detectDeviceProfile() {
     browser,
     type
   };
+}
+
+const IOS_THIRD_PARTY_BROWSER_RE = /(CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo|Brave)/i;
+
+/**
+ * Returns true when running on iOS/iPadOS inside a non-Safari browser (WKWebView).
+ * Handles third-party UA tokens, missing `Safari/` token, and Brave's `navigator.brave`.
+ */
+export function isNonSafariIOS(nav = (typeof navigator !== 'undefined' ? navigator : null)) {
+  if (!nav) return false;
+  const ua = String(nav.userAgent || '');
+  const platform = String(nav.platform || '');
+  const maxTouchPoints = Number(nav.maxTouchPoints) || 0;
+
+  const isIOS = /iP(hone|ad|od)/i.test(ua) || (platform === 'MacIntel' && maxTouchPoints > 1);
+  if (!isIOS) return false;
+
+  const hasBraveObject = Boolean(nav.brave);
+  const hasThirdPartyToken = IOS_THIRD_PARTY_BROWSER_RE.test(ua);
+  const missingSafariToken = !/Safari\//i.test(ua);
+
+  return hasBraveObject || hasThirdPartyToken || missingSafariToken;
+}
+
+/**
+ * Returns a human-readable diagnostic descriptor for the current browser environment.
+ */
+export function detectIOSBrowserStatus(nav = (typeof navigator !== 'undefined' ? navigator : null)) {
+  if (!nav) return 'Web (sconosciuto)';
+  const ua = String(nav.userAgent || '');
+  const platform = String(nav.platform || '');
+  const maxTouchPoints = Number(nav.maxTouchPoints) || 0;
+  const isIOS = /iP(hone|ad|od)/i.test(ua) || (platform === 'MacIntel' && maxTouchPoints > 1);
+
+  if (isIOS) {
+    return isNonSafariIOS(nav) ? 'iOS - Non-Safari' : 'iOS - Safari';
+  }
+  const profile = detectDeviceProfile();
+  return `${profile.platform} - ${profile.browser}`;
 }
 
 /**

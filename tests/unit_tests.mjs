@@ -7,9 +7,11 @@ import {
   MEDIA_ICE_GRACE_MS,
   ROOM_CODE_LENGTH,
   SIGNALING_RETRY_DELAYS_MS,
+  detectIOSBrowserStatus,
   formatBytes,
   formatSpeed,
   generateRoomCode,
+  isNonSafariIOS,
   isValidRoomCode,
   normalizeRoomCode
 } from '../js/config.js';
@@ -80,8 +82,8 @@ class MockPeer extends MockEmitter {
 
 console.log('Running AirDeck unit tests...');
 
-await test('APP_VERSION is valid pre-release v0.2.1', () => {
-  assert.equal(APP_VERSION, '0.2.1');
+await test('APP_VERSION is valid pre-release v0.3.0', () => {
+  assert.equal(APP_VERSION, '0.3.0');
   assert.equal(MEDIA_ICE_GRACE_MS, 3000);
   assert.deepEqual(Array.from(SIGNALING_RETRY_DELAYS_MS), [1000, 2000, 4000, 8000]);
 });
@@ -386,6 +388,69 @@ await test('ScreenManager tolerates temporary ICE disconnect within grace period
   assert.equal(sm.getSnapshot().errorMessage, null);
   assert.equal(sm.getSnapshot().state, 'receiving');
   sm.destroy();
+});
+
+await test('isNonSafariIOS accurately distinguishes Safari vs non-Safari iOS browsers', () => {
+  // Real iPhone Safari -> false
+  const iosSafari = {
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+    platform: 'iPhone',
+    maxTouchPoints: 5
+  };
+  assert.equal(isNonSafariIOS(iosSafari), false);
+  assert.equal(detectIOSBrowserStatus(iosSafari), 'iOS - Safari');
+
+  // iPadOS Safari (MacIntel + touch) -> false
+  const ipadSafari = {
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15',
+    platform: 'MacIntel',
+    maxTouchPoints: 5
+  };
+  assert.equal(isNonSafariIOS(ipadSafari), false);
+  assert.equal(detectIOSBrowserStatus(ipadSafari), 'iOS - Safari');
+
+  // Chrome, Edge, Firefox, Opera, DuckDuckGo on iOS -> true
+  for (const token of ['CriOS/130.0', 'EdgiOS/130.0', 'FxiOS/132.0', 'OPiOS/5.0', 'DuckDuckGo/7']) {
+    const nav = {
+      userAgent: `Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ${token} Mobile/15E148 Safari/604.1`,
+      platform: 'iPhone',
+      maxTouchPoints: 5
+    };
+    assert.equal(isNonSafariIOS(nav), true, `Expected true for ${token}`);
+    assert.equal(detectIOSBrowserStatus(nav), 'iOS - Non-Safari');
+  }
+
+  // Brave on iOS without UA token but exposing navigator.brave -> true
+  const braveIOS = {
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+    platform: 'iPhone',
+    maxTouchPoints: 5,
+    brave: { isBrave: async () => true }
+  };
+  assert.equal(isNonSafariIOS(braveIOS), true);
+  assert.equal(detectIOSBrowserStatus(braveIOS), 'iOS - Non-Safari');
+
+  // iOS WKWebView without Safari/ token -> true
+  const wkWebView = {
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+    platform: 'iPhone',
+    maxTouchPoints: 5
+  };
+  assert.equal(isNonSafariIOS(wkWebView), true);
+
+  // Desktop / Android -> false
+  const winChrome = {
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36',
+    platform: 'Win32',
+    maxTouchPoints: 0
+  };
+  const androidChrome = {
+    userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/131.0.0.0 Mobile Safari/537.36',
+    platform: 'Linux armv8l',
+    maxTouchPoints: 5
+  };
+  assert.equal(isNonSafariIOS(winChrome), false);
+  assert.equal(isNonSafariIOS(androidChrome), false);
 });
 
 console.log(`All ${passed} unit tests passed.`);

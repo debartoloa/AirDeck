@@ -942,6 +942,57 @@ html, body {
   margin-top: 1px;
 }
 
+.ios-browser-banner {
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ios-banner-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.ios-banner-body p {
+  margin: 0;
+  line-height: 1.4;
+}
+
+.ios-banner-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.ios-copy-feedback {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--warn-text);
+}
+
+.banner-close-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(146, 64, 14, 0.25);
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--warn-text);
+  font-size: 1.35rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  touch-action: manipulation;
+}
+
+.banner-close-btn:hover {
+  background: #ffffff;
+}
+
 /* Technical Panel */
 .diag-grid {
   display: grid;
