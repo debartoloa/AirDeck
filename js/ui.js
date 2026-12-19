@@ -93,6 +93,8 @@ export class AirDeckUI {
       screenPlayerWrap: document.getElementById('screen-player-wrap'),
       screenVideo: document.getElementById('screen-video'),
       screenPlaceholder: document.getElementById('screen-placeholder'),
+      screenPlaceholderTitle: document.getElementById('screen-placeholder-title'),
+      screenPlaceholderDesc: document.getElementById('screen-placeholder-desc'),
       screenAudioToggle: document.getElementById('screen-audio-toggle'),
       btnScreenShare: document.getElementById('btn-screen-share'),
       btnScreenShareLabel: document.getElementById('btn-screen-share-label'),
@@ -755,7 +757,14 @@ export class AirDeckUI {
   }
 
   renderScreenState(snapshot) {
-    const { state, supported, localStream, remoteStream, errorMessage } = snapshot;
+    const {
+      state,
+      supported,
+      remoteStream,
+      localVideoTrackCount = 0,
+      mediaIceState = 'new',
+      errorMessage
+    } = snapshot;
     const isConnected = this.connectionManager.isConnected();
 
     this.el.screenUnsupportedBanner.classList.toggle('hidden', supported);
@@ -773,12 +782,40 @@ export class AirDeckUI {
     };
     this.el.screenStatePill.textContent = labels[state] || state;
 
-    const activeStream = remoteStream || localStream || null;
-    if (this.el.screenVideo.srcObject !== activeStream) {
-      this.el.screenVideo.srcObject = activeStream;
+    // Reserve #screen-video strictly for remoteStream (never show localStream here to avoid mirror loop)
+    const remoteVideo = this.el.screenVideo;
+    if (remoteStream) {
+      if (remoteVideo.srcObject !== remoteStream) {
+        remoteVideo.autoplay = true;
+        remoteVideo.playsInline = true;
+        remoteVideo.muted = true;
+        remoteVideo.srcObject = remoteStream;
+        const playPromise = remoteVideo.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch((err) => {
+            const detail = err?.message || err?.name || String(err);
+            console.error('[AirDeck Screen] Errore remoteVideo.play():', err);
+            this.logger.error('Screen', 'Errore avvio riproduzione video remoto (remoteVideo.play)', detail);
+          });
+        }
+      }
+      this.el.screenPlaceholder.classList.add('hidden');
+    } else {
+      if (remoteVideo.srcObject !== null) {
+        remoteVideo.srcObject = null;
+      }
+      this.el.screenPlaceholder.classList.remove('hidden');
+      if (state === 'sharing') {
+        this.el.screenPlaceholderTitle.textContent = 'Stai trasmettendo il tuo schermo';
+        this.el.screenPlaceholderDesc.textContent = `Flusso attivo (${localVideoTrackCount} traccia video • ICE: ${mediaIceState}). Anteprima locale disattivata per evitare l'effetto specchio.`;
+      } else if (state === 'starting') {
+        this.el.screenPlaceholderTitle.textContent = 'Avvio condivisione schermo...';
+        this.el.screenPlaceholderDesc.textContent = 'Attesa conferma dal sistema e invio stream al dispositivo remoto.';
+      } else {
+        this.el.screenPlaceholderTitle.textContent = 'Nessuno stream attivo';
+        this.el.screenPlaceholderDesc.textContent = 'Avvia la condivisione dal PC o da questo dispositivo per visualizzare lo schermo in diretta.';
+      }
     }
-    this.el.screenVideo.muted = Boolean(localStream && !remoteStream);
-    this.el.screenPlaceholder.classList.toggle('hidden', Boolean(activeStream));
 
     this.el.btnScreenShare.disabled = !supported || !isConnected || state === 'starting' || state === 'sharing';
     this.el.btnScreenShareLabel.textContent = state === 'receiving'
@@ -787,7 +824,7 @@ export class AirDeckUI {
     this.el.btnScreenStop.disabled = state !== 'sharing';
 
     const hasRemoteVideo = Boolean(remoteStream);
-    this.el.btnScreenFullscreen.disabled = !activeStream;
+    this.el.btnScreenFullscreen.disabled = !hasRemoteVideo;
     this.el.btnScreenPip.disabled = !(hasRemoteVideo && document.pictureInPictureEnabled);
   }
 

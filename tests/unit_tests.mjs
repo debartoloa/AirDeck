@@ -14,6 +14,7 @@ import {
 } from '../js/config.js';
 import { ConnectionManager } from '../js/connection.js';
 import { ConnectionFSM, ConnectionState, DiagnosticLogger } from '../js/fsm.js';
+import { ScreenManager } from '../js/screen.js';
 import { hasValidTurnConfig, loadSettings } from '../js/storage.js';
 import { decodeChunkPacket, encodeChunkPacket } from '../js/transfer.js';
 
@@ -78,8 +79,8 @@ class MockPeer extends MockEmitter {
 
 console.log('Running AirDeck unit tests...');
 
-await test('APP_VERSION is valid pre-release v0.1.1', () => {
-  assert.equal(APP_VERSION, '0.1.1');
+await test('APP_VERSION is valid pre-release v0.1.2', () => {
+  assert.equal(APP_VERSION, '0.1.2');
   assert.deepEqual(Array.from(SIGNALING_RETRY_DELAYS_MS), [1000, 2000, 4000, 8000]);
 });
 
@@ -263,6 +264,46 @@ await test('ConnectionManager retries signaling with backoff and only errors aft
   } finally {
     globalThis.Peer = prevPeer;
   }
+});
+
+await test('ScreenManager answers incoming call without args and logs remoteStream video tracks', () => {
+  const logger = new DiagnosticLogger(50);
+  const snapshots = [];
+  const fakeCm = {
+    isConnected: () => true,
+    getRemotePeerId: () => 'airdeck-guest-iphone',
+    sendControl: () => true
+  };
+  const sm = new ScreenManager({
+    connectionManager: fakeCm,
+    logger,
+    onStateChange: (snap) => snapshots.push(snap)
+  });
+
+  const call = new MockEmitter();
+  call.peer = 'airdeck-guest-iphone';
+  call.answerArgs = null;
+  call.answer = (...args) => {
+    call.answerArgs = args;
+  };
+  call.close = () => {};
+
+  sm.handleIncomingCall(call);
+  assert.deepEqual(call.answerArgs, []);
+
+  const fakeRemoteStream = {
+    getVideoTracks: () => [{ readyState: 'live' }],
+    getAudioTracks: () => []
+  };
+  call.emit('stream', fakeRemoteStream);
+
+  assert.equal(sm.getSnapshot().state, 'receiving');
+  assert.equal(sm.getSnapshot().remoteStream, fakeRemoteStream);
+  assert.equal(sm.getSnapshot().remoteVideoTrackCount, 1);
+  assert.equal(
+    logger.getEntries().some((e) => e.message.includes('Ricevuto remoteStream con 1 tracce video')),
+    true
+  );
 });
 
 console.log(`All ${passed} unit tests passed.`);

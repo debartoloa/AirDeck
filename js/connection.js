@@ -181,6 +181,15 @@ export class ConnectionManager {
     return this.dataConn && this.dataConn.dataChannel ? this.dataConn.dataChannel : null;
   }
 
+  getRemotePeerId() {
+    const id = this.dataConn?.peer;
+    return typeof id === 'string' && id.trim().length > 0 ? id.trim() : null;
+  }
+
+  isSignalingConnected() {
+    return Boolean(this.peer && !this.peer.destroyed && !this.peer.disconnected);
+  }
+
   isConnected() {
     return Boolean(this.dataConn && this.dataConn.open);
   }
@@ -575,7 +584,9 @@ export class ConnectionManager {
           call.close();
           return;
         }
-        this.logger.info('Screen', 'Stream video in arrivo dal peer connesso');
+        const callerId = call?.peer || 'sconosciuto';
+        console.info(`[AirDeck Screen] Ricevuta chiamata media in ingresso da ${callerId}`);
+        this.logger.info('Screen', `Ricevuta chiamata media in ingresso da ${callerId}`);
         this.mediaCall = call;
         this._emit('incoming-call', { call });
       });
@@ -700,7 +711,9 @@ export class ConnectionManager {
           call.close();
           return;
         }
-        this.logger.info('Screen', 'Stream video in arrivo dall’host');
+        const callerId = call?.peer || 'sconosciuto';
+        console.info(`[AirDeck Screen] Ricevuta chiamata media in ingresso da ${callerId}`);
+        this.logger.info('Screen', `Ricevuta chiamata media in ingresso da ${callerId}`);
         this.mediaCall = call;
         this._emit('incoming-call', { call });
       });
@@ -982,8 +995,28 @@ export class ConnectionManager {
   }
 
   callPeer(stream, metadata = { kind: 'screen' }) {
-    if (!this.peer || !this.dataConn || !this.dataConn.peer) return null;
-    const call = this.peer.call(this.dataConn.peer, stream, { metadata });
+    const remotePeerId = this.getRemotePeerId();
+    if (!this.peer || this.peer.destroyed || !remotePeerId) {
+      console.error('[AirDeck Screen] Impossibile avviare peer.call: peer o remotePeerId non valido', { remotePeerId });
+      this.logger.error('Screen', 'Impossibile avviare peer.call: peer o remotePeerId non valido');
+      return null;
+    }
+
+    if (this.peer.disconnected) {
+      console.warn('[AirDeck Screen] Signaling disconnesso prima di peer.call: tentativo peer.reconnect()');
+      this.logger.warn('Screen', 'Signaling disconnesso prima di peer.call: avvio riconnessione');
+      try {
+        this.peer.reconnect();
+      } catch {
+        // Ignore reconnect race
+      }
+    }
+
+    const videoTracks = typeof stream?.getVideoTracks === 'function' ? stream.getVideoTracks() : [];
+    console.info(`[AirDeck Screen] Avvio peer.call verso ${remotePeerId} con ${videoTracks.length} tracce video`);
+    this.logger.info('Screen', `Avvio peer.call verso ${remotePeerId} con ${videoTracks.length} tracce video`);
+
+    const call = this.peer.call(remotePeerId, stream, { metadata });
     this.mediaCall = call;
     return call;
   }

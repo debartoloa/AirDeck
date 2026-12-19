@@ -1,7 +1,9 @@
 /**
  * AirDeck ScreenManager — Unidirectional screen mirroring with seamless role swap.
- * Detects getDisplayMedia() support (gracefully disabling capture on iOS Safari / unsupported mobile browsers)
- * while always preserving remote stream playback.
+ * - Validates active video tracks before placing `peer.call(remotePeerId, localStream)`.
+ * - Monitors MediaConnection ICE state separately from DataConnection.
+ * - Logs explicit diagnostic milestones to both console and Technical Panel.
+ * - Keeps remote `<video>` strictly dedicated to `remoteStream` (no local mirror loop).
  */
 export class ScreenManager {
   constructor({ connectionManager, logger, onStateChange }) {
@@ -15,6 +17,7 @@ export class ScreenManager {
     this.activeCall = null;
     this.errorMessage = null;
     this.supported = this.isSupported();
+    this.mediaIceState = 'new';
   }
 
   isSupported() {
@@ -26,17 +29,66 @@ export class ScreenManager {
   }
 
   getSnapshot() {
+    const localVideoTracks = this.localStream && typeof this.localStream.getVideoTracks === 'function'
+      ? this.localStream.getVideoTracks()
+      : [];
+    const remoteVideoTracks = this.remoteStream && typeof this.remoteStream.getVideoTracks === 'function'
+      ? this.remoteStream.getVideoTracks()
+      : [];
+    const remoteAudioTracks = this.remoteStream && typeof this.remoteStream.getAudioTracks === 'function'
+      ? this.remoteStream.getAudioTracks()
+      : [];
+
     return {
       state: this.state,
       supported: this.supported,
       localStream: this.localStream,
       remoteStream: this.remoteStream,
+      localVideoTrackCount: localVideoTracks.length,
+      remoteVideoTrackCount: remoteVideoTracks.length,
+      remoteHasAudio: remoteAudioTracks.length > 0,
+      mediaIceState: this.mediaIceState,
       errorMessage: this.errorMessage
     };
   }
 
   _emit() {
     this.onStateChange(this.getSnapshot());
+  }
+
+  _bindMediaIceDiagnostics(call, roleLabel) {
+    const attach = () => {
+      const pc = call?.peerConnection;
+      if (!pc || pc.__airdeckMediaBound) return Boolean(pc);
+      pc.__airdeckMediaBound = true;
+
+      const onIceChange = () => {
+        if (this.activeCall !== call) return;
+        const ice = pc.iceConnectionState || 'unknown';
+        this.mediaIceState = ice;
+        console.info(`[AirDeck Screen] MediaConnection ICE (${roleLabel}): ${ice}`);
+        this.logger.info('Screen', `MediaConnection ICE (${roleLabel}): ${ice}`);
+
+        if (ice === 'failed') {
+          const msg = 'Connessione ICE del flusso video bloccata (NAT/Firewall). Configura un server TURN nella scheda Tecnico.';
+          console.error('[AirDeck Screen]', msg);
+          this.logger.error('Screen', 'MediaConnection ICE fallita', msg);
+          this.errorMessage = msg;
+          this._emit();
+        }
+      };
+
+      pc.addEventListener('iceconnectionstatechange', onIceChange);
+      onIceChange();
+      return true;
+    };
+
+    if (!attach()) {
+      // PeerJS initializes peerConnection slightly after call()/answer() on some browsers
+      setTimeout(() => {
+        if (this.activeCall === call) attach();
+      }, 250);
+    }
   }
 
   async startSharing({ includeAudio = true } = {}) {
@@ -47,9 +99,10 @@ export class ScreenManager {
       return;
     }
 
-    if (!this.connectionManager.isConnected()) {
+    const remotePeerId = this.connectionManager.getRemotePeerId();
+    if (!this.connectionManager.isConnected() || !remotePeerId) {
       this.state = 'error';
-      this.errorMessage = 'Connetti prima un secondo dispositivo per condividere lo schermo.';
+      this.errorMessage = 'Connetti prima un secondo dispositivo valido per condividere lo schermo.';
       this._emit();
       return;
     }
@@ -80,20 +133,34 @@ export class ScreenManager {
       } else {
         this.state = 'error';
         this.errorMessage = `Impossibile acquisire lo schermo: ${err?.message || err?.name || 'errore sconosciuto'}`;
+        console.error('[AirDeck Screen] getDisplayMedia error:', err);
         this.logger.error('Screen', 'Errore acquisizione schermo', this.errorMessage);
       }
       this._emit();
       return;
     }
 
-    this.localStream = stream;
-    const videoTrack = stream.getVideoTracks()[0];
-    if (videoTrack) {
-      videoTrack.addEventListener('ended', () => {
-        this.logger.info('Screen', 'Condivisione terminata dalla barra di sistema');
-        this.stopSharing();
-      }, { once: true });
+    // Verify active video tracks before placing MediaConnection call
+    const videoTracks = typeof stream.getVideoTracks === 'function' ? stream.getVideoTracks() : [];
+    const activeVideoTracks = videoTracks.filter((t) => t.readyState !== 'ended');
+    if (activeVideoTracks.length === 0) {
+      stream.getTracks().forEach((t) => {
+        try { t.stop(); } catch { /* ignore */ }
+      });
+      this.state = 'error';
+      this.errorMessage = 'Lo stream acquisito non contiene tracce video attive.';
+      console.error('[AirDeck Screen]', this.errorMessage);
+      this.logger.error('Screen', 'Stream schermo privo di tracce video attive');
+      this._emit();
+      return;
     }
+
+    this.localStream = stream;
+    const primaryTrack = activeVideoTracks[0];
+    primaryTrack.addEventListener('ended', () => {
+      this.logger.info('Screen', 'Condivisione terminata dalla barra di sistema');
+      this.stopSharing();
+    }, { once: true });
 
     const call = this.connectionManager.callPeer(stream, { kind: 'screen' });
     if (!call) {
@@ -106,12 +173,13 @@ export class ScreenManager {
 
     this.activeCall = call;
     this.state = 'sharing';
-    this.logger.info('Screen', 'Condivisione schermo avviata');
+    this._bindMediaIceDiagnostics(call, 'mittente');
 
     call.on('close', () => {
       if (this.activeCall === call) {
         this._stopLocalStream();
         this.activeCall = null;
+        this.mediaIceState = 'closed';
         if (this.state === 'sharing') {
           this.state = 'idle';
           this._emit();
@@ -120,10 +188,12 @@ export class ScreenManager {
     });
 
     call.on('error', (err) => {
-      this.logger.error('Screen', 'Errore stream video WebRTC', err?.message || String(err));
+      const detail = err?.message || err?.type || String(err || 'errore sconosciuto');
+      console.error('[AirDeck Screen] call.on(error) mittente:', err);
+      this.logger.error('Screen', 'Errore call.on(error) durante trasmissione', detail);
       this._stopLocalStream();
       this.state = 'error';
-      this.errorMessage = `Errore stream WebRTC: ${err?.message || 'connessione video interrotta'}`;
+      this.errorMessage = `Errore stream WebRTC: ${detail}`;
       this._emit();
     });
 
@@ -131,6 +201,8 @@ export class ScreenManager {
   }
 
   handleIncomingCall(call) {
+    const callerId = call?.peer || 'sconosciuto';
+
     // Enforce unidirectional mirroring: stop local share if peer takes over
     if (this.localStream) {
       this._stopLocalStream();
@@ -145,12 +217,20 @@ export class ScreenManager {
 
     this.activeCall = call;
     this.errorMessage = null;
-    call.answer();
 
-    call.on('stream', (stream) => {
-      this.remoteStream = stream;
+    // Register stream/close/error listeners BEFORE answering
+    call.on('stream', (remoteStream) => {
+      const videoTracks = typeof remoteStream?.getVideoTracks === 'function' ? remoteStream.getVideoTracks() : [];
+      console.info(`[AirDeck Screen] Ricevuto remoteStream con ${videoTracks.length} tracce video`);
+      this.logger.info('Screen', `Ricevuto remoteStream con ${videoTracks.length} tracce video`);
+
+      if (videoTracks.length === 0) {
+        this.logger.warn('Screen', 'Attenzione: remoteStream ricevuto senza tracce video attive');
+      }
+
+      this.remoteStream = remoteStream;
       this.state = 'receiving';
-      this.logger.info('Screen', 'Ricezione schermo remoto attiva');
+      this._bindMediaIceDiagnostics(call, 'ricevente');
       this._emit();
     });
 
@@ -158,18 +238,34 @@ export class ScreenManager {
       if (this.activeCall === call) {
         this._stopRemoteOnly();
         this.state = 'idle';
-        this.logger.info('Screen', 'Condivisione schermo remota terminata');
+        this.mediaIceState = 'closed';
+        this.logger.info('Screen', `Condivisione schermo remota terminata (${callerId})`);
         this._emit();
       }
     });
 
     call.on('error', (err) => {
-      this.logger.error('Screen', 'Errore ricezione stream video', err?.message || String(err));
+      const detail = err?.message || err?.type || String(err || 'errore sconosciuto');
+      console.error('[AirDeck Screen] call.on(error) ricevente:', err);
+      this.logger.error('Screen', 'Errore call.on(error) in ricezione', detail);
       this._stopRemoteOnly();
       this.state = 'error';
-      this.errorMessage = `Errore ricezione schermo: ${err?.message || 'stream interrotto'}`;
+      this.errorMessage = `Errore ricezione schermo: ${detail}`;
       this._emit();
     });
+
+    // Answer with no local stream (receive-only on PC/receiver)
+    try {
+      call.answer();
+      this._bindMediaIceDiagnostics(call, 'ricevente');
+    } catch (err) {
+      const detail = err?.message || String(err || 'errore risposta chiamata');
+      console.error('[AirDeck Screen] call.answer() error:', err);
+      this.logger.error('Screen', 'Errore risposta chiamata media', detail);
+      this.state = 'error';
+      this.errorMessage = `Impossibile rispondere alla chiamata video: ${detail}`;
+      this._emit();
+    }
   }
 
   handleControlMessage(msg) {
@@ -228,6 +324,7 @@ export class ScreenManager {
     this._stopLocalStream();
     this._stopRemoteOnly();
     this.state = 'idle';
+    this.mediaIceState = 'closed';
     this.errorMessage = null;
     this._emit();
   }

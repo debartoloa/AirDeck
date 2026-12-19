@@ -3,6 +3,13 @@
 Tutte le modifiche rilevanti a **AirDeck** sono documentate in questo file.
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
+## [0.1.2] - 2026-12-19
+
+### Fixed
+- **Screen Mirroring (player remoto dedicato & autoplay PC):** rimosso l'uso del player `#screen-video` come anteprima locale del mittente (elimina l'effetto specchio sull'iPhone); il tag `<video>` ora è riservato esclusivamente a `remoteStream`, dispone degli attributi `autoplay playsinline muted` e invoca esplicitamente `remoteVideo.play().catch(...)` con logging diagnostico.
+- **Validazione `peer.call()` e tracce video attive:** `ScreenManager` verifica la presenza di tracce video attive (`getVideoTracks().length > 0`) e `remotePeerId` valido prima di invocare `peer.call(remotePeerId, localStream)`, tentando il ripristino del signaling se temporaneamente disconnesso.
+- **Ricezione `MediaConnection` e diagnostica ICE dedicata:** `handleIncomingCall` registra i listener `stream`/`close`/`error` prima di `call.answer()`, monitora lo stato ICE della `MediaConnection` separatamente dal `DataChannel` e logga in console e nel pannello **Tecnico** ogni fase (`Avvio peer.call verso ...`, `Ricevuta chiamata media in ingresso da ...`, `Ricevuto remoteStream con X tracce video`, eventuali errori `call.on('error')` o `remoteVideo.play()`).
+
 ## [0.1.1] - 2026-12-19
 
 ### Fixed
