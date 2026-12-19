@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import {
   APP_VERSION,
+  MEDIA_ICE_GRACE_MS,
   ROOM_CODE_LENGTH,
   SIGNALING_RETRY_DELAYS_MS,
   formatBytes,
@@ -14,7 +15,7 @@ import {
 } from '../js/config.js';
 import { ConnectionManager } from '../js/connection.js';
 import { ConnectionFSM, ConnectionState, DiagnosticLogger } from '../js/fsm.js';
-import { ScreenManager } from '../js/screen.js';
+import { ScreenManager, buildSilentWavDataUri } from '../js/screen.js';
 import { hasValidTurnConfig, loadSettings } from '../js/storage.js';
 import { decodeChunkPacket, encodeChunkPacket } from '../js/transfer.js';
 
@@ -79,8 +80,9 @@ class MockPeer extends MockEmitter {
 
 console.log('Running AirDeck unit tests...');
 
-await test('APP_VERSION is valid pre-release v0.1.2', () => {
-  assert.equal(APP_VERSION, '0.1.2');
+await test('APP_VERSION is valid pre-release v0.2.0', () => {
+  assert.equal(APP_VERSION, '0.2.0');
+  assert.equal(MEDIA_ICE_GRACE_MS, 3000);
   assert.deepEqual(Array.from(SIGNALING_RETRY_DELAYS_MS), [1000, 2000, 4000, 8000]);
 });
 
@@ -304,6 +306,58 @@ await test('ScreenManager answers incoming call without args and logs remoteStre
     logger.getEntries().some((e) => e.message.includes('Ricevuto remoteStream con 1 tracce video')),
     true
   );
+});
+
+await test('buildSilentWavDataUri generates a valid 1-second silent PCM WAV data URI', () => {
+  const uri = buildSilentWavDataUri(1, 8000);
+  assert.equal(uri.startsWith('data:audio/wav;base64,'), true);
+  const raw = Buffer.from(uri.slice('data:audio/wav;base64,'.length), 'base64');
+  assert.equal(raw.subarray(0, 4).toString('ascii'), 'RIFF');
+  assert.equal(raw.subarray(8, 12).toString('ascii'), 'WAVE');
+  assert.equal(raw.byteLength, 44 + 8000);
+  assert.equal(raw[44], 128);
+  assert.equal(raw[raw.byteLength - 1], 128);
+});
+
+await test('ScreenManager tolerates temporary ICE disconnect within grace period on foreground resume', async () => {
+  const logger = new DiagnosticLogger(50);
+  const fakeCm = {
+    isConnected: () => true,
+    getRemotePeerId: () => 'airdeck-guest-iphone',
+    sendControl: () => true
+  };
+  const sm = new ScreenManager({
+    connectionManager: fakeCm,
+    logger,
+    iceGraceMs: 40
+  });
+
+  const pc = new MockEmitter();
+  pc.iceConnectionState = 'disconnected';
+  pc.addEventListener = (ev, fn) => pc.on(ev, fn);
+
+  const call = new MockEmitter();
+  call.peer = 'airdeck-guest-iphone';
+  call.peerConnection = pc;
+  call.answer = () => {};
+  call.close = () => {};
+
+  sm.handleIncomingCall(call);
+  call.emit('stream', { getVideoTracks: () => [{ readyState: 'live' }], getAudioTracks: () => [] });
+
+  // Simulate foreground resume while ICE is momentarily disconnected
+  sm.handleVisibilityResume();
+  assert.equal(sm.getSnapshot().errorMessage, null);
+
+  // ICE recovers within 40ms grace window
+  await new Promise((r) => setTimeout(r, 15));
+  pc.iceConnectionState = 'connected';
+  pc.emit('iceconnectionstatechange');
+
+  await new Promise((r) => setTimeout(r, 45));
+  assert.equal(sm.getSnapshot().errorMessage, null);
+  assert.equal(sm.getSnapshot().state, 'receiving');
+  sm.destroy();
 });
 
 console.log(`All ${passed} unit tests passed.`);

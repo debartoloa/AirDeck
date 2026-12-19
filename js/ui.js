@@ -2,7 +2,7 @@
  * AirDeck UI Controller — binds DOM controls to ConnectionManager, TransferManager,
  * ScreenManager, WakeLockManager, and DiagnosticLogger.
  */
-import { APP_VERSION, buildRoomUrl, formatBytes, formatSpeed, normalizeRoomCode } from './config.js';
+import { APP_VERSION, buildRoomUrl, detectDeviceProfile, formatBytes, formatSpeed, normalizeRoomCode } from './config.js';
 import { ConnectionState } from './fsm.js';
 
 const MODE_LABELS = {
@@ -89,6 +89,7 @@ export class AirDeckUI {
       screenUnsupportedBanner: document.getElementById('screen-unsupported-banner'),
       screenErrorBanner: document.getElementById('screen-error-banner'),
       screenErrorText: document.getElementById('screen-error-text'),
+      screenIosBgNotice: document.getElementById('screen-ios-bg-notice'),
       screenStatePill: document.getElementById('screen-state-pill'),
       screenPlayerWrap: document.getElementById('screen-player-wrap'),
       screenVideo: document.getElementById('screen-video'),
@@ -137,6 +138,8 @@ export class AirDeckUI {
       tabPanels: Array.from(document.querySelectorAll('.tab-panel'))
     };
 
+    const profile = detectDeviceProfile();
+    this.isAppleMobile = profile.platform === 'iOS' || profile.platform === 'iPadOS';
     this.deferredInstallPrompt = null;
     this.activeTab = 'tab-connect';
 
@@ -438,13 +441,17 @@ export class AirDeckUI {
       } catch {
         // Ignore
       }
-      this.deferredInstallPrompt = null;
+      const profile = detectDeviceProfile();
+    this.isAppleMobile = profile.platform === 'iOS' || profile.platform === 'iPadOS';
+    this.deferredInstallPrompt = null;
       this.el.installBtn.classList.add('hidden');
     });
 
     window.addEventListener('appinstalled', () => {
       this.el.installBtn.classList.add('hidden');
-      this.deferredInstallPrompt = null;
+      const profile = detectDeviceProfile();
+    this.isAppleMobile = profile.platform === 'iOS' || profile.platform === 'iPadOS';
+    this.deferredInstallPrompt = null;
     });
   }
 
@@ -772,6 +779,8 @@ export class AirDeckUI {
     if (errorMessage) {
       this.el.screenErrorText.textContent = errorMessage;
     }
+    const showIosNote = this.isAppleMobile && (state === 'sharing' || state === 'starting');
+    this.el.screenIosBgNotice.classList.toggle('hidden', !showIosNote);
 
     const labels = {
       idle: 'Inattivo',

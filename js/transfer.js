@@ -42,10 +42,11 @@ export function decodeChunkPacket(buffer) {
 }
 
 export class TransferManager {
-  constructor({ connectionManager, logger, settings, onUpdate, onClipboard }) {
+  constructor({ connectionManager, logger, settings, wakeLockManager = null, onUpdate, onClipboard }) {
     this.connectionManager = connectionManager;
     this.logger = logger;
     this.settings = settings;
+    this.wakeLockManager = wakeLockManager;
     this.onUpdate = typeof onUpdate === 'function' ? onUpdate : () => {};
     this.onClipboard = typeof onClipboard === 'function' ? onClipboard : () => {};
 
@@ -85,6 +86,10 @@ export class TransferManager {
     if (!this.connectionManager.isConnected()) {
       this.logger.warn('File', 'Impossibile inviare file: nessun dispositivo connesso');
       return;
+    }
+
+    if (this.wakeLockManager) {
+      this.wakeLockManager.request();
     }
 
     const files = Array.from(fileList);
@@ -297,6 +302,9 @@ export class TransferManager {
 
       this.incomingMap.set(item.numId, state);
       this.transfers.unshift(item);
+      if (this.wakeLockManager) {
+        this.wakeLockManager.request();
+      }
       this.logger.info('File', `Ricezione avviata: ${item.name}`);
       this._emitUpdate();
       return true;

@@ -79,6 +79,7 @@ function bootstrap() {
     connectionManager,
     logger,
     settings,
+    wakeLockManager,
     onUpdate: (items) => {
       if (ui) ui.renderTransfers(items);
     },
@@ -90,6 +91,7 @@ function bootstrap() {
   screenManager = new ScreenManager({
     connectionManager,
     logger,
+    wakeLockManager,
     onStateChange: (snapshot) => {
       if (ui) ui.renderScreenState(snapshot);
     }

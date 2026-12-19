@@ -7,7 +7,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 echo ""
 echo "=========================================="
-echo "  AirDeck v0.1.2 - Server Locale (Unix)"
+echo "  AirDeck v0.2.0 - Server Locale (Unix)"
 echo "=========================================="
 echo ""
 echo "Directory: ${ROOT_DIR}"

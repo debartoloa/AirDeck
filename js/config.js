@@ -2,7 +2,7 @@
  * AirDeck core configuration and pure utility helpers.
  * Version must remain aligned across sw.js, index.html, CHANGELOG.md, README.md, and Git tag.
  */
-export const APP_VERSION = '0.1.2';
+export const APP_VERSION = '0.2.0';
 export const APP_NAME = 'AirDeck';
 
 export const ROOM_PREFIX = 'airdeck-room-';
@@ -17,11 +17,12 @@ export const CHUNK_SIZE_BYTES = 32 * 1024;
 export const BUFFER_LOW_THRESHOLD = 256 * 1024;
 export const BUFFER_HIGH_WATERMARK = 1024 * 1024;
 
-// Connection timeouts, signaling backoff retries, and stats polling
+// Connection timeouts, signaling backoff retries, ICE grace period, and stats polling
 export const DIRECT_CONNECT_TIMEOUT_MS = 12000;
 export const RELAY_CONNECT_TIMEOUT_MS = 15000;
 export const STATS_POLL_INTERVAL_MS = 2000;
 export const SIGNALING_RETRY_DELAYS_MS = Object.freeze([1000, 2000, 4000, 8000]);
+export const MEDIA_ICE_GRACE_MS = 3000;
 
 export const DEFAULT_STUN_SERVERS = Object.freeze([
   'stun:stun.l.google.com:19302',

@@ -3,6 +3,15 @@
 Tutte le modifiche rilevanti a **AirDeck** sono documentate in questo file.
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
+## [0.2.0] - 2026-12-19
+
+### Added
+- **Background Keep-Alive per Screen Mirroring su iOS:**
+  - Generatore puro PCM WAV silenzioso (1 secondo, Base64 Data URI) riprodotto in `<audio loop playsinline>` (`volume = 0.01`) **solo durante la condivisione schermo** sul mittente, arrestato e ripulito automaticamente al termine.
+  - Acquisizione attiva di **Screen Wake Lock** durante condivisione schermo e trasferimenti file.
+  - **Tolleranza al freeze di 3 secondi** su `visibilitychange` e variazioni ICE della `MediaConnection`: non resetta immediatamente lo stream o la stanza al rientro in primo piano, intervenendo solo se `iceConnectionState` resta `disconnected`/`failed` oltre la soglia.
+  - Nota informativa discreta nella scheda **Schermo** su iOS/iPadOS durante il mirroring.
+
 ## [0.1.2] - 2026-12-19
 
 ### Fixed
