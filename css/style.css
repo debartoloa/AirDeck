@@ -993,6 +993,25 @@ html, body {
   background: #ffffff;
 }
 
+/* On-demand PiP Keep-Alive (Plan B) */
+.pip-keepalive-wrap {
+  margin-top: 10px;
+}
+
+.btn-full {
+  width: 100%;
+}
+
+.pip-keepalive-video {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  bottom: 0;
+  right: 0;
+}
+
 /* Technical Panel */
 .diag-grid {
   display: grid;

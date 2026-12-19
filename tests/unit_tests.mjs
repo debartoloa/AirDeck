@@ -17,7 +17,7 @@ import {
 } from '../js/config.js';
 import { ConnectionManager } from '../js/connection.js';
 import { ConnectionFSM, ConnectionState, DiagnosticLogger } from '../js/fsm.js';
-import { ScreenManager, combineMediaStreams } from '../js/screen.js';
+import { ScreenManager, combineMediaStreams, formatElapsedTimer } from '../js/screen.js';
 import { hasValidTurnConfig, loadSettings } from '../js/storage.js';
 import { decodeChunkPacket, encodeChunkPacket } from '../js/transfer.js';
 
@@ -82,8 +82,8 @@ class MockPeer extends MockEmitter {
 
 console.log('Running AirDeck unit tests...');
 
-await test('APP_VERSION is valid pre-release v0.3.0', () => {
-  assert.equal(APP_VERSION, '0.3.0');
+await test('APP_VERSION is valid pre-release v0.4.0', () => {
+  assert.equal(APP_VERSION, '0.4.0');
   assert.equal(MEDIA_ICE_GRACE_MS, 3000);
   assert.deepEqual(Array.from(SIGNALING_RETRY_DELAYS_MS), [1000, 2000, 4000, 8000]);
 });
@@ -451,6 +451,39 @@ await test('isNonSafariIOS accurately distinguishes Safari vs non-Safari iOS bro
   };
   assert.equal(isNonSafariIOS(winChrome), false);
   assert.equal(isNonSafariIOS(androidChrome), false);
+});
+
+await test('formatElapsedTimer formats seconds as MM:SS for PiP Keep-Alive canvas', () => {
+  assert.equal(formatElapsedTimer(0), '00:00');
+  assert.equal(formatElapsedTimer(7), '00:07');
+  assert.equal(formatElapsedTimer(65), '01:05');
+  assert.equal(formatElapsedTimer(3599), '59:59');
+  assert.equal(formatElapsedTimer(-5), '00:00');
+});
+
+await test('ScreenManager togglePipKeepAlive rejects when not sharing and stops PiP on stopSharing', async () => {
+  const logger = new DiagnosticLogger(50);
+  const fakeCm = {
+    isConnected: () => true,
+    getRemotePeerId: () => 'airdeck-room-A7K9M2',
+    sendControl: () => true
+  };
+  const sm = new ScreenManager({ connectionManager: fakeCm, logger });
+
+  const notSharing = await sm.togglePipKeepAlive();
+  assert.equal(notSharing.ok, false);
+
+  let stopReason = null;
+  sm.pipKeepAlive.active = true;
+  sm.pipKeepAlive.stop = async (reason) => {
+    stopReason = reason;
+    sm.pipKeepAlive.active = false;
+  };
+  sm.state = 'sharing';
+  sm.stopSharing(true);
+  assert.equal(stopReason, 'stop condivisione');
+  assert.equal(sm.getSnapshot().pipKeepAliveActive, false);
+  sm.destroy();
 });
 
 console.log(`All ${passed} unit tests passed.`);

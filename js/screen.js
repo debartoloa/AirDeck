@@ -3,12 +3,24 @@
  * - iOS Background Keep-Alive (VoIP strategy): combines `getDisplayMedia()` video tracks
  *   with an active `getUserMedia({ audio: true })` microphone track into a single `MediaStream`
  *   passed to `peer.call()`, keeping mic tracks enabled on sender (muted by default on PC receiver).
- * - Immediately stops both screen and microphone tracks on stop / `videoTrack.ended` to release
- *   the iOS orange microphone indicator.
+ * - Plan B Keep-Alive via Picture-in-Picture (PiP): on-demand 320x180 `<canvas>` drawn every
+ *   second → `canvas.captureStream(15)` → dedicated `<video muted playsinline>` → PiP
+ *   (with WebKit `webkitSetPresentationMode('picture-in-picture')` fallback for iOS Safari).
+ * - Immediately stops screen, microphone, and PiP Keep-Alive on stop / `videoTrack.ended`.
  * - 3-second ICE freeze tolerance on `visibilitychange` so foreground resume never resets
  *   an active MediaConnection or room prematurely.
  */
 import { MEDIA_ICE_GRACE_MS, detectDeviceProfile } from './config.js';
+
+/**
+ * Formats elapsed seconds as `MM:SS` (pure helper exported for unit testing).
+ */
+export function formatElapsedTimer(seconds) {
+  const safeSec = Math.max(0, Math.floor(Number(seconds) || 0));
+  const mins = Math.floor(safeSec / 60);
+  const secs = safeSec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
 
 /**
  * Combines screen video tracks and microphone (or system) audio tracks into one stream.
@@ -40,6 +52,255 @@ export function combineMediaStreams(screenStream, micStream = null) {
   };
 }
 
+/**
+ * On-demand Picture-in-Picture (PiP) Keep-Alive using a 320x180 `<canvas>` stream.
+ */
+export class PipKeepAlive {
+  constructor({ logger = null, onChange = null } = {}) {
+    this.logger = logger;
+    this.onChange = typeof onChange === 'function' ? onChange : () => {};
+
+    this.canvas = null;
+    this.ctx = null;
+    this.videoEl = null;
+    this.stream = null;
+    this.drawTimer = null;
+    this.startedAt = 0;
+    this.active = false;
+    this.lastError = null;
+  }
+
+  isSupported() {
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
+      return false;
+    }
+    const probeVideo = this.videoEl || document.createElement('video');
+    const hasStandardPiP = Boolean(document.pictureInPictureEnabled && typeof probeVideo.requestPictureInPicture === 'function');
+    const hasWebkitPiP = typeof probeVideo.webkitSupportsPresentationMode === 'function'
+      && typeof probeVideo.webkitSetPresentationMode === 'function';
+    const hasCapture = typeof HTMLCanvasElement !== 'undefined'
+      && typeof HTMLCanvasElement.prototype.captureStream === 'function';
+    return hasCapture && (hasStandardPiP || hasWebkitPiP);
+  }
+
+  isActive() {
+    return this.active;
+  }
+
+  getLastError() {
+    return this.lastError;
+  }
+
+  _emit() {
+    this.onChange({
+      active: this.active,
+      error: this.lastError
+    });
+  }
+
+  _ensureElements() {
+    if (!this.canvas) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 320;
+      canvas.height = 180;
+      this.canvas = canvas;
+      this.ctx = canvas.getContext('2d');
+    }
+
+    if (!this.videoEl) {
+      const video = document.createElement('video');
+      video.muted = true;
+      video.playsInline = true;
+      video.autoplay = true;
+      video.setAttribute('muted', '');
+      video.setAttribute('playsinline', '');
+      video.setAttribute('aria-hidden', 'true');
+      video.className = 'pip-keepalive-video';
+
+      video.addEventListener('leavepictureinpicture', () => {
+        if (this.active) {
+          this.stop('uscita manuale dal PiP');
+        }
+      });
+
+      video.addEventListener('webkitpresentationmodechanged', () => {
+        if (this.active && video.webkitPresentationMode !== 'picture-in-picture') {
+          this.stop('uscita manuale dal PiP WebKit');
+        }
+      });
+
+      document.body.appendChild(video);
+      this.videoEl = video;
+    }
+  }
+
+  _drawFrame() {
+    if (!this.ctx || !this.canvas) return;
+    const { width, height } = this.canvas;
+    const elapsedSec = Math.max(0, Math.floor((Date.now() - this.startedAt) / 1000));
+    const timerText = formatElapsedTimer(elapsedSec);
+
+    // Clean high-contrast cobalt-slate frame
+    this.ctx.fillStyle = '#0f172a';
+    this.ctx.fillRect(0, 0, width, height);
+
+    this.ctx.fillStyle = '#2563eb';
+    this.ctx.fillRect(0, 0, width, 6);
+
+    this.ctx.fillStyle = '#93c5fd';
+    this.ctx.beginPath();
+    this.ctx.arc(width / 2 - 96, 70, 5, 0, Math.PI * 2);
+    this.ctx.fill();
+
+    this.ctx.fillStyle = '#ffffff';
+    this.ctx.font = 'bold 16px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    this.ctx.textAlign = 'center';
+    this.ctx.textBaseline = 'middle';
+    this.ctx.fillText('AirDeck • Mirroring attivo', width / 2 + 6, 70);
+
+    this.ctx.fillStyle = '#cbd5e1';
+    this.ctx.font = 'bold 28px ui-monospace, SFMono-Regular, Menlo, monospace';
+    this.ctx.fillText(timerText, width / 2, 118);
+
+    this.ctx.fillStyle = '#64748b';
+    this.ctx.font = '12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    this.ctx.fillText('Keep-Alive background attivo', width / 2, 152);
+  }
+
+  async start() {
+    this.lastError = null;
+    if (this.active) return { ok: true };
+
+    if (!this.isSupported()) {
+      const msg = 'Picture-in-Picture su stream canvas non supportato da questo browser.';
+      this.lastError = msg;
+      if (this.logger) {
+        this.logger.warn('PiP', 'Impossibile avviare PiP Keep-Alive', msg);
+      }
+      this._emit();
+      return { ok: false, error: msg };
+    }
+
+    try {
+      this._ensureElements();
+      this.startedAt = Date.now();
+      this._drawFrame();
+
+      if (this.drawTimer) {
+        clearInterval(this.drawTimer);
+      }
+      this.drawTimer = setInterval(() => this._drawFrame(), 1000);
+
+      if (this.stream) {
+        this.stream.getTracks().forEach((t) => {
+          try { t.stop(); } catch { /* ignore */ }
+        });
+      }
+
+      this.stream = this.canvas.captureStream(15);
+      this.videoEl.srcObject = this.stream;
+      await this.videoEl.play();
+
+      if (document.pictureInPictureEnabled && typeof this.videoEl.requestPictureInPicture === 'function') {
+        await this.videoEl.requestPictureInPicture();
+      } else if (
+        typeof this.videoEl.webkitSupportsPresentationMode === 'function'
+        && this.videoEl.webkitSupportsPresentationMode('picture-in-picture')
+        && typeof this.videoEl.webkitSetPresentationMode === 'function'
+      ) {
+        this.videoEl.webkitSetPresentationMode('picture-in-picture');
+      } else {
+        throw new Error('Modalità Picture-in-Picture non disponibile per questo elemento video.');
+      }
+
+      this.active = true;
+      if (this.logger) {
+        this.logger.info('PiP', 'Modalità PiP Keep-Alive avviata (canvas 320x180 @ 15fps)');
+      }
+      this._emit();
+      return { ok: true };
+    } catch (err) {
+      const detail = err?.message || err?.name || String(err || 'errore sconosciuto');
+      const userMsg = `Impossibile attivare il Picture-in-Picture su questo browser (${detail}).`;
+      this.lastError = userMsg;
+      if (this.logger) {
+        this.logger.error('PiP', 'Errore avvio PiP Keep-Alive', detail);
+      }
+      this._cleanupStreamAndTimer();
+      this.active = false;
+      this._emit();
+      return { ok: false, error: userMsg };
+    }
+  }
+
+  _cleanupStreamAndTimer() {
+    if (this.drawTimer) {
+      clearInterval(this.drawTimer);
+      this.drawTimer = null;
+    }
+    if (this.stream) {
+      if (typeof this.stream.getTracks === 'function') {
+        this.stream.getTracks().forEach((t) => {
+          try { t.stop(); } catch { /* ignore */ }
+        });
+      }
+      this.stream = null;
+    }
+    if (this.videoEl) {
+      try {
+        this.videoEl.pause();
+        this.videoEl.srcObject = null;
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+  }
+
+  async stop(reason = 'stop condivisione') {
+    const wasActive = this.active || Boolean(this.drawTimer) || Boolean(this.stream);
+    this.active = false;
+
+    if (typeof document !== 'undefined' && document.pictureInPictureElement === this.videoEl && this.videoEl) {
+      try {
+        await document.exitPictureInPicture();
+      } catch {
+        // Ignore exit errors
+      }
+    } else if (
+      this.videoEl
+      && this.videoEl.webkitPresentationMode === 'picture-in-picture'
+      && typeof this.videoEl.webkitSetPresentationMode === 'function'
+    ) {
+      try {
+        this.videoEl.webkitSetPresentationMode('inline');
+      } catch {
+        // Ignore exit errors
+      }
+    }
+
+    this._cleanupStreamAndTimer();
+
+    if (wasActive && this.logger) {
+      this.logger.info('PiP', `Modalità PiP Keep-Alive chiusa (${reason})`);
+    }
+    this._emit();
+  }
+
+  destroy() {
+    this.stop('destroy');
+    if (this.videoEl) {
+      try {
+        this.videoEl.remove();
+      } catch {
+        // Ignore
+      }
+      this.videoEl = null;
+    }
+    this.canvas = null;
+    this.ctx = null;
+  }
+}
+
 export class ScreenManager {
   constructor({ connectionManager, logger, wakeLockManager = null, onStateChange, iceGraceMs = MEDIA_ICE_GRACE_MS }) {
     this.connectionManager = connectionManager;
@@ -61,6 +322,11 @@ export class ScreenManager {
     this.supported = this.isSupported();
     this.mediaIceState = 'new';
     this.iceGraceTimer = null;
+
+    this.pipKeepAlive = new PipKeepAlive({
+      logger: this.logger,
+      onChange: () => this._emit()
+    });
 
     this._onVisibilityChange = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
@@ -104,6 +370,9 @@ export class ScreenManager {
       remoteVideoTrackCount: remoteVideoTracks.length,
       remoteHasAudio: remoteAudioTracks.length > 0,
       voipMicActive: micTracks.length > 0,
+      pipKeepAliveSupported: this.pipKeepAlive.isSupported(),
+      pipKeepAliveActive: this.pipKeepAlive.isActive(),
+      pipKeepAliveError: this.pipKeepAlive.getLastError(),
       mediaIceState: this.mediaIceState,
       errorMessage: this.errorMessage
     };
@@ -111,6 +380,18 @@ export class ScreenManager {
 
   _emit() {
     this.onStateChange(this.getSnapshot());
+  }
+
+  async togglePipKeepAlive() {
+    if (this.pipKeepAlive.isActive()) {
+      await this.pipKeepAlive.stop('disattivato dall’utente');
+      return { ok: true, active: false };
+    }
+    if (this.state !== 'sharing') {
+      return { ok: false, error: 'Avvia prima la condivisione schermo per attivare il PiP Keep-Alive.' };
+    }
+    const res = await this.pipKeepAlive.start();
+    return { ...res, active: this.pipKeepAlive.isActive() };
   }
 
   _clearIceGraceTimer() {
@@ -235,6 +516,7 @@ export class ScreenManager {
     call.on('close', () => {
       if (this.activeCall === call) {
         this._clearIceGraceTimer();
+        this.pipKeepAlive.stop('chiusura chiamata media');
         this._stopLocalStream();
         this.activeCall = null;
         this.mediaIceState = 'closed';
@@ -251,6 +533,7 @@ export class ScreenManager {
       console.error('[AirDeck Screen] call.on(error) mittente:', err);
       this.logger.error('Screen', 'Errore call.on(error) durante trasmissione', detail);
       this._clearIceGraceTimer();
+      this.pipKeepAlive.stop('errore chiamata media');
       this._stopLocalStream();
       this.state = 'error';
       this.errorMessage = `Errore stream WebRTC: ${detail}`;
@@ -266,7 +549,6 @@ export class ScreenManager {
       const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const micTracks = micStream.getAudioTracks();
       if (micTracks.length > 0) {
-        // Keep microphone tracks enabled so iOS preserves VoIP background execution privilege
         this.logger.info('KeepAlive', `Keep-Alive VoIP attivo (${micTracks.length} traccia microfono attiva)`);
         return micStream;
       }
@@ -305,7 +587,6 @@ export class ScreenManager {
       this.wakeLockManager.request();
     }
 
-    // Notify peer if we are taking over the broadcast role
     if (this.remoteStream) {
       this.connectionManager.sendControl({ type: 'screen-takeover' });
       this._stopRemoteOnly();
@@ -334,7 +615,6 @@ export class ScreenManager {
       return;
     }
 
-    // Verify active video tracks before placing MediaConnection call
     const videoTracks = typeof screenStream.getVideoTracks === 'function' ? screenStream.getVideoTracks() : [];
     const activeVideoTracks = videoTracks.filter((t) => t.readyState !== 'ended');
     if (activeVideoTracks.length === 0) {
@@ -349,7 +629,6 @@ export class ScreenManager {
       return;
     }
 
-    // Optional / iOS VoIP Keep-Alive via active microphone track (graceful fallback if denied)
     let micStream = null;
     if (enableVoipMic) {
       micStream = await this._acquireVoipMicStream();
@@ -361,7 +640,7 @@ export class ScreenManager {
 
     const primaryTrack = activeVideoTracks[0];
     primaryTrack.addEventListener('ended', () => {
-      this.logger.info('Screen', 'Condivisione terminata dalla barra di sistema (rilascio schermo e microfono)');
+      this.logger.info('Screen', 'Condivisione terminata dalla barra di sistema (rilascio schermo, microfono e PiP)');
       this.stopSharing();
     }, { once: true });
 
@@ -383,8 +662,8 @@ export class ScreenManager {
   handleIncomingCall(call) {
     const callerId = call?.peer || 'sconosciuto';
 
-    // Enforce unidirectional mirroring: stop local share & mic if peer takes over
     if (this.localStream || this.micStream || this.screenStream) {
+      this.pipKeepAlive.stop('cambio ruolo ricezione');
       this._stopLocalStream();
     }
     if (this.activeCall && this.activeCall !== call) {
@@ -399,7 +678,6 @@ export class ScreenManager {
     this.activeCall = call;
     this.errorMessage = null;
 
-    // Register stream/close/error listeners BEFORE answering
     call.on('stream', (remoteStream) => {
       const videoTracks = typeof remoteStream?.getVideoTracks === 'function' ? remoteStream.getVideoTracks() : [];
       console.info(`[AirDeck Screen] Ricevuto remoteStream con ${videoTracks.length} tracce video`);
@@ -440,7 +718,6 @@ export class ScreenManager {
       this._emit();
     });
 
-    // Answer with no local stream (receive-only on PC/receiver)
     try {
       call.answer();
       this._bindMediaIceDiagnostics(call, 'ricevente');
@@ -470,6 +747,7 @@ export class ScreenManager {
       if (this.state === 'sharing' || this.localStream || this.micStream) {
         this.logger.info('Screen', 'Cambio ruolo: il dispositivo remoto inizia la condivisione');
         this._clearIceGraceTimer();
+        this.pipKeepAlive.stop('cambio ruolo takeover');
         this._stopLocalStream();
         if (this.activeCall) {
           try {
@@ -490,6 +768,7 @@ export class ScreenManager {
   stopSharing(notifyRemote = true) {
     const wasSharing = Boolean(this.localStream || this.micStream || this.screenStream || this.state === 'sharing');
     this._clearIceGraceTimer();
+    this.pipKeepAlive.stop('stop condivisione');
     this._stopLocalStream();
     if (this.activeCall && wasSharing) {
       try {
@@ -511,6 +790,7 @@ export class ScreenManager {
 
   resetOnDisconnect() {
     this._clearIceGraceTimer();
+    this.pipKeepAlive.stop('disconnessione');
     this._stopLocalStream();
     this._stopRemoteOnly();
     this.state = 'idle';
@@ -521,14 +801,12 @@ export class ScreenManager {
 
   destroy() {
     this.resetOnDisconnect();
+    this.pipKeepAlive.destroy();
     if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
       document.removeEventListener('visibilitychange', this._onVisibilityChange);
     }
   }
 
-  /**
-   * Stops every screen and microphone track immediately (releases iOS orange mic indicator).
-   */
   _stopLocalStream() {
     const seen = new Set();
     const stopStream = (stream) => {

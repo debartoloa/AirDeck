@@ -3,6 +3,13 @@
 Tutte le modifiche rilevanti a **AirDeck** sono documentate in questo file.
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
+## [0.4.0] - 2026-12-19
+
+### Added
+- **Piano B Keep-Alive via Picture-in-Picture (PiP):** pulsante on-demand **"Mantieni attivo in background (PiP)"** visibile nella scheda **Schermo** solo mentre la trasmissione è attiva.
+- **Stream Canvas → Video → PiP (`PipKeepAlive`):** genera un `<canvas>` 320x180 aggiornato ogni secondo (`"AirDeck • Mirroring attivo"` + timer `MM:SS`), catturato con `canvas.captureStream(15)` su `<video muted playsinline>`, con chiamata a `requestPictureInPicture()` e fallback Safari/WebKit `webkitSetPresentationMode('picture-in-picture')`.
+- **Pulizia e diagnostica PiP:** uscita automatica dal PiP e stop del loop canvas quando lo screen mirroring si interrompe (pulsante **Ferma**, `videoTrack.onended`, cambio ruolo o disconnessione), con log timestampati di avvio, chiusura ed errori nel pannello **Tecnico**.
+
 ## [0.3.0] - 2026-12-19
 
 ### Added

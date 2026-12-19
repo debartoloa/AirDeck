@@ -110,6 +110,10 @@ export class AirDeckUI {
       btnScreenPip: document.getElementById('btn-screen-pip'),
       btnScreenMute: document.getElementById('btn-screen-mute'),
       btnScreenMuteLabel: document.getElementById('btn-screen-mute-label'),
+      pipKeepAliveWrap: document.getElementById('pip-keepalive-wrap'),
+      btnPipKeepAlive: document.getElementById('btn-pip-keepalive'),
+      btnPipKeepAliveLabel: document.getElementById('btn-pip-keepalive-label'),
+      pipKeepAliveFeedback: document.getElementById('pip-keepalive-feedback'),
 
       diagFsmPill: document.getElementById('diag-fsm-pill'),
       diagTransport: document.getElementById('diag-transport'),
@@ -401,6 +405,15 @@ export class AirDeckUI {
       const video = this.el.screenVideo;
       video.muted = !video.muted;
       this._updateMuteButton();
+    });
+
+    this.el.btnPipKeepAlive.addEventListener('click', async () => {
+      const res = await this.screenManager.togglePipKeepAlive();
+      if (!res.ok && res.error) {
+        this._showInlineFeedback(this.el.pipKeepAliveFeedback, res.error, true);
+      } else if (res.active) {
+        this._showInlineFeedback(this.el.pipKeepAliveFeedback, 'PiP Keep-Alive attivo: puoi passare a un’altra app.', false);
+      }
     });
   }
 
@@ -819,6 +832,9 @@ export class AirDeckUI {
       remoteStream,
       localVideoTrackCount = 0,
       voipMicActive = false,
+      pipKeepAliveSupported = false,
+      pipKeepAliveActive = false,
+      pipKeepAliveError = null,
       mediaIceState = 'new',
       errorMessage
     } = snapshot;
@@ -892,6 +908,15 @@ export class AirDeckUI {
     this.el.btnScreenPip.disabled = !(hasRemoteVideo && document.pictureInPictureEnabled);
     this.el.btnScreenMute.disabled = !hasRemoteVideo;
     this._updateMuteButton();
+
+    const showPipKeepAlive = state === 'sharing' && (pipKeepAliveSupported || this.isAppleMobile);
+    this.el.pipKeepAliveWrap.classList.toggle('hidden', !showPipKeepAlive);
+    this.el.btnPipKeepAliveLabel.textContent = pipKeepAliveActive
+      ? 'Chiudi PiP Keep-Alive'
+      : 'Mantieni attivo in background (PiP)';
+    if (pipKeepAliveError && showPipKeepAlive) {
+      this._showInlineFeedback(this.el.pipKeepAliveFeedback, pipKeepAliveError, true);
+    }
   }
 
   renderLogs(entries) {
