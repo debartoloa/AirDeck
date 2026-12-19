@@ -3,6 +3,11 @@
 Tutte le modifiche rilevanti a **AirDeck** sono documentate in questo file.
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
+## [0.4.2] - 2026-12-19
+
+### Changed
+- **PiP Keep-Alive ultra-compatto:** ridotto il `<canvas>` sorgente da `320x180` a pillola sottile **`160x32`** con sfondo `#0f1115`, piccolo pallino verde (`4px`) con leggera variazione di opacità ogni 2 secondi e testo compatto `"AirDeck"` (`#9aa0a6`), senza timer numerico. Logica di pre-inizializzazione e click sincrono invariata.
+
 ## [0.4.1] - 2026-12-19
 
 ### Fixed

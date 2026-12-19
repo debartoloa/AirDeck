@@ -3,8 +3,8 @@
  * - iOS Background Keep-Alive (VoIP strategy): combines `getDisplayMedia()` video tracks
  *   with an active `getUserMedia({ audio: true })` microphone track into a single `MediaStream`
  *   passed to `peer.call()`, keeping mic tracks enabled on sender (muted by default on PC receiver).
- * - Plan B Keep-Alive via Picture-in-Picture (PiP): on-demand 320x180 `<canvas>` drawn every
- *   second → `canvas.captureStream(15)` → dedicated `<video muted playsinline>` → PiP
+ * - Plan B Keep-Alive via Picture-in-Picture (PiP): on-demand ultra-compact 160x32 `<canvas>`
+ *   pill updated every 2s → `canvas.captureStream(15)` → dedicated `<video muted playsinline>` → PiP
  *   (with WebKit `webkitSetPresentationMode('picture-in-picture')` fallback for iOS Safari).
  * - Immediately stops screen, microphone, and PiP Keep-Alive on stop / `videoTrack.ended`.
  * - 3-second ICE freeze tolerance on `visibilitychange` so foreground resume never resets
@@ -66,6 +66,7 @@ export class PipKeepAlive {
     this.stream = null;
     this.drawTimer = null;
     this.startedAt = 0;
+    this.pulseToggle = false;
     this.active = false;
     this.lastError = null;
   }
@@ -101,8 +102,8 @@ export class PipKeepAlive {
   _ensureElements() {
     if (!this.canvas) {
       const canvas = document.createElement('canvas');
-      canvas.width = 320;
-      canvas.height = 180;
+      canvas.width = 160;
+      canvas.height = 32;
       this.canvas = canvas;
       this.ctx = canvas.getContext('2d');
     }
@@ -137,34 +138,26 @@ export class PipKeepAlive {
   _drawFrame() {
     if (!this.ctx || !this.canvas) return;
     const { width, height } = this.canvas;
-    const elapsedSec = Math.max(0, Math.floor((Date.now() - this.startedAt) / 1000));
-    const timerText = formatElapsedTimer(elapsedSec);
+    this.pulseToggle = !this.pulseToggle;
 
-    // Clean high-contrast cobalt-slate frame
-    this.ctx.fillStyle = '#0f172a';
+    // Ultra-compact dark pill frame
+    this.ctx.fillStyle = '#0f1115';
     this.ctx.fillRect(0, 0, width, height);
 
-    this.ctx.fillStyle = '#2563eb';
-    this.ctx.fillRect(0, 0, width, 6);
-
-    this.ctx.fillStyle = '#93c5fd';
+    // Subtle green status dot (slight opacity pulse keeps stream alive for WebKit)
+    this.ctx.save();
+    this.ctx.globalAlpha = this.pulseToggle ? 0.95 : 0.65;
+    this.ctx.fillStyle = '#22c55e';
     this.ctx.beginPath();
-    this.ctx.arc(width / 2 - 96, 70, 5, 0, Math.PI * 2);
+    this.ctx.arc(width / 2 - 36, height / 2, 4, 0, Math.PI * 2);
     this.ctx.fill();
+    this.ctx.restore();
 
-    this.ctx.fillStyle = '#ffffff';
-    this.ctx.font = 'bold 16px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    this.ctx.textAlign = 'center';
+    this.ctx.fillStyle = '#9aa0a6';
+    this.ctx.font = '600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    this.ctx.textAlign = 'left';
     this.ctx.textBaseline = 'middle';
-    this.ctx.fillText('AirDeck • Mirroring attivo', width / 2 + 6, 70);
-
-    this.ctx.fillStyle = '#cbd5e1';
-    this.ctx.font = 'bold 28px ui-monospace, SFMono-Regular, Menlo, monospace';
-    this.ctx.fillText(timerText, width / 2, 118);
-
-    this.ctx.fillStyle = '#64748b';
-    this.ctx.font = '12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    this.ctx.fillText('Keep-Alive background attivo', width / 2, 152);
+    this.ctx.fillText('AirDeck', width / 2 - 24, height / 2 + 0.5);
   }
 
   _handlePiPError(err) {
@@ -192,7 +185,7 @@ export class PipKeepAlive {
       this._drawFrame();
 
       if (!this.drawTimer) {
-        this.drawTimer = setInterval(() => this._drawFrame(), 1000);
+        this.drawTimer = setInterval(() => this._drawFrame(), 2000);
       }
 
       if (!this.stream) {
