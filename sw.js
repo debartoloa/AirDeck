@@ -1,0 +1,89 @@
+/**
+ * AirDeck Service Worker (Network-First with Cache Fallback).
+ * Version-locked CACHE_NAME keeps assets fresh across releases while allowing offline shell boot.
+ */
+const CACHE_NAME = 'airdeck-v0.1.0';
+
+const PRECACHE_ASSETS = [
+  './',
+  './index.html',
+  './manifest.json',
+  './css/style.css?v=0.1.0',
+  './js/config.js?v=0.1.0',
+  './js/storage.js?v=0.1.0',
+  './js/fsm.js?v=0.1.0',
+  './js/wakeLock.js?v=0.1.0',
+  './js/connection.js?v=0.1.0',
+  './js/transfer.js?v=0.1.0',
+  './js/screen.js?v=0.1.0',
+  './js/ui.js?v=0.1.0',
+  './js/app.js?v=0.1.0',
+  './assets/icons/icon-192.png',
+  './assets/icons/icon-512.png',
+  './assets/icons/apple-touch-icon.png'
+];
+
+const CACHEABLE_CDN_HOSTS = new Set([
+  'cdn.jsdelivr.net'
+]);
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(PRECACHE_ASSETS))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(
+        keys
+          .filter((key) => key !== CACHE_NAME)
+          .map((key) => caches.delete(key))
+      ))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+
+  let url;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return;
+  }
+
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+
+  const isSameOrigin = url.origin === self.location.origin;
+  const isAllowedCdn = CACHEABLE_CDN_HOSTS.has(url.hostname) && (
+    url.pathname.includes('/peerjs@') || url.pathname.includes('/qrcode-generator@')
+  );
+
+  // Never intercept signaling / API / external requests
+  if (!isSameOrigin && !isAllowedCdn) return;
+  if (url.pathname.includes('/peerjs/')) return;
+
+  event.respondWith(
+    fetch(request)
+      .then((response) => {
+        if (response && response.ok && (response.type === 'basic' || response.type === 'cors')) {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone)).catch(() => {});
+        }
+        return response;
+      })
+      .catch(() => caches.match(request).then((cached) => {
+        if (cached) return cached;
+        if (request.mode === 'navigate') {
+          return caches.match('./index.html');
+        }
+        return new Response('Offline', { status: 503, statusText: 'Service Unavailable' });
+      }))
+  );
+});

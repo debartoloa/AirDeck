@@ -1,0 +1,748 @@
+/**
+ * AirDeck ConnectionManager — Hybrid switchable WebRTC + PeerJS abstraction.
+ * Supports:
+ * - 'auto': Direct P2P first, automatic fallback to TURN Relay if configured (or explicit diagnostic error).
+ * - 'direct': Direct P2P / STUN only.
+ * - 'relay': Cloud Relay (TURN) enforced (`iceTransportPolicy: 'relay'`).
+ */
+import {
+  APP_VERSION,
+  DIRECT_CONNECT_TIMEOUT_MS,
+  GUEST_PREFIX,
+  RELAY_CONNECT_TIMEOUT_MS,
+  ROOM_PREFIX,
+  STATS_POLL_INTERVAL_MS,
+  detectDeviceProfile,
+  generateRoomCode,
+  normalizeRoomCode
+} from './config.js';
+import { ConnectionState } from './fsm.js';
+import { hasValidTurnConfig } from './storage.js';
+
+function classifyPeerError(err, mode) {
+  const type = err?.type || '';
+  const message = err?.message || String(err || '');
+
+  if (type === 'peer-unavailable') {
+    return {
+      code: 'PEER_UNAVAILABLE',
+      title: 'Stanza non trovata',
+      detail: 'Nessun dispositivo host risulta connesso con questo codice stanza.',
+      hint: 'Verifica che il codice sia esatto e che la pagina AirDeck sia aperta sul dispositivo principale.'
+    };
+  }
+  if (type === 'unavailable-id') {
+    return {
+      code: 'UNAVAILABLE_ID',
+      title: 'Codice stanza già in uso',
+      detail: 'Un altro dispositivo sta già utilizzando questo ID stanza sul server di signaling.',
+      hint: 'Premi "Riprova" o genera un nuovo codice stanza.'
+    };
+  }
+  if (type === 'browser-incompatible') {
+    return {
+      code: 'BROWSER_INCOMPATIBLE',
+      title: 'Browser non compatibile con WebRTC',
+      detail: message || 'WebRTC non è disponibile in questo browser.',
+      hint: 'Aggiorna il browser o usa Chrome, Safari, Firefox o Edge.'
+    };
+  }
+  if (type === 'server-error' || type === 'network' || type === 'disconnected' || type === 'socket-error' || type === 'socket-closed') {
+    return {
+      code: 'SIGNALING_ERROR',
+      title: 'Server di signaling non raggiungibile',
+      detail: message || `Errore di rete/signaling (${type}).`,
+      hint: 'Controlla la connessione Internet, eventuale firewall/VPN oppure configura un server di signaling personalizzato nella scheda Tecnico.'
+    };
+  }
+  if (type === 'webrtc') {
+    return {
+      code: 'WEBRTC_ERROR',
+      title: 'Negoziazione WebRTC fallita',
+      detail: message || 'Impossibile stabilire il canale P2P tra i dispositivi.',
+      hint: mode === 'relay'
+        ? 'Verifica URL, username e password del server TURN nella scheda Tecnico.'
+        : 'Se i dispositivi sono su reti diverse o dietro NAT restrittivo, configura un server TURN nella scheda Tecnico.'
+    };
+  }
+  return {
+    code: 'UNKNOWN_ERROR',
+    title: 'Errore di connessione',
+    detail: message || 'Si è verificato un problema imprevisto durante la connessione.',
+    hint: 'Premi "Riprova" e consulta i log nella scheda Tecnico per i dettagli.'
+  };
+}
+
+export class ConnectionManager {
+  constructor({ fsm, logger, settings, onEvent }) {
+    this.fsm = fsm;
+    this.logger = logger;
+    this.settings = settings;
+    this.onEvent = typeof onEvent === 'function' ? onEvent : () => {};
+
+    this.peer = null;
+    this.dataConn = null;
+    this.mediaCall = null;
+    this.roomCode = '';
+    this.role = 'host'; // 'host' | 'guest'
+    this.activeTransportPolicy = 'all'; // 'all' | 'relay'
+    this.remotePeerInfo = null;
+    this.lastError = null;
+    this.connectTimer = null;
+    this.statsTimer = null;
+    this.sessionToken = 0;
+
+    this.diagnostics = {
+      iceConnectionState: 'new',
+      peerConnectionState: 'new',
+      signalingState: 'closed',
+      transportKind: 'Non connesso',
+      localCandidateType: '-',
+      remoteCandidateType: '-',
+      rttMs: null,
+      bytesSent: 0,
+      bytesReceived: 0,
+      signalingServer: 'PeerJS Cloud (default)',
+      activePolicy: 'all'
+    };
+  }
+
+  _emit(type, payload = {}) {
+    this.onEvent(type, payload);
+  }
+
+  getRoomCode() {
+    return this.roomCode;
+  }
+
+  getRole() {
+    return this.role;
+  }
+
+  getRemotePeerInfo() {
+    return this.remotePeerInfo ? { ...this.remotePeerInfo } : null;
+  }
+
+  getDiagnostics() {
+    return { ...this.diagnostics };
+  }
+
+  getDataChannel() {
+    return this.dataConn && this.dataConn.dataChannel ? this.dataConn.dataChannel : null;
+  }
+
+  isConnected() {
+    return Boolean(this.dataConn && this.dataConn.open);
+  }
+
+  updateSettings(newSettings) {
+    this.settings = newSettings;
+    this.diagnostics.signalingServer = this._describeSignaling();
+    this._emit('diagnostics', this.getDiagnostics());
+  }
+
+  _describeSignaling() {
+    if (this.settings.signalingMode === 'custom' && this.settings.signalingHost) {
+      const proto = this.settings.signalingSecure ? 'wss' : 'ws';
+      return `${proto}://${this.settings.signalingHost}:${this.settings.signalingPort}${this.settings.signalingPath}`;
+    }
+    return 'PeerJS Cloud (default)';
+  }
+
+  _buildIceServers(policy) {
+    const servers = [];
+    if (policy !== 'relay') {
+      const stunUrls = Array.isArray(this.settings.stunUrls) ? this.settings.stunUrls : [];
+      if (stunUrls.length > 0) {
+        servers.push({ urls: stunUrls });
+      }
+    }
+    if (hasValidTurnConfig(this.settings)) {
+      const turnEntry = { urls: this.settings.turnUrl.trim() };
+      if (this.settings.turnUsername) turnEntry.username = this.settings.turnUsername;
+      if (this.settings.turnCredential) turnEntry.credential = this.settings.turnCredential;
+      servers.push(turnEntry);
+    }
+    return servers;
+  }
+
+  _buildPeerOptions(policy) {
+    const iceServers = this._buildIceServers(policy);
+    const opts = {
+      debug: 1,
+      config: {
+        iceServers,
+        iceTransportPolicy: policy
+      }
+    };
+
+    if (this.settings.signalingMode === 'custom' && this.settings.signalingHost) {
+      opts.host = this.settings.signalingHost;
+      opts.port = Number(this.settings.signalingPort) || 443;
+      opts.path = this.settings.signalingPath || '/peerjs';
+      opts.secure = Boolean(this.settings.signalingSecure);
+    }
+
+    return opts;
+  }
+
+  _checkPeerJsAvailable() {
+    if (typeof globalThis.Peer !== 'function') {
+      const err = {
+        code: 'PEERJS_MISSING',
+        title: 'Libreria PeerJS non caricata',
+        detail: 'Impossibile trovare PeerJS (CDN non raggiungibile o bloccato).',
+        hint: 'Verifica la connessione Internet o la disponibilità di cdn.jsdelivr.net e premi "Riprova".'
+      };
+      this._setError(err);
+      return false;
+    }
+    return true;
+  }
+
+  _clearTimers() {
+    if (this.connectTimer) {
+      clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+    }
+    if (this.statsTimer) {
+      clearInterval(this.statsTimer);
+      this.statsTimer = null;
+    }
+  }
+
+  _teardownPeer() {
+    this._clearTimers();
+    if (this.mediaCall) {
+      try {
+        this.mediaCall.close();
+      } catch {
+        // Ignore close errors
+      }
+      this.mediaCall = null;
+    }
+    if (this.dataConn) {
+      try {
+        this.dataConn.close();
+      } catch {
+        // Ignore close errors
+      }
+      this.dataConn = null;
+    }
+    if (this.peer) {
+      try {
+        this.peer.destroy();
+      } catch {
+        // Ignore destroy errors
+      }
+      this.peer = null;
+    }
+    this.remotePeerInfo = null;
+    this.diagnostics.iceConnectionState = 'closed';
+    this.diagnostics.peerConnectionState = 'closed';
+    this.diagnostics.signalingState = 'closed';
+    this.diagnostics.transportKind = 'Non connesso';
+    this.diagnostics.localCandidateType = '-';
+    this.diagnostics.remoteCandidateType = '-';
+    this.diagnostics.rttMs = null;
+    this._emit('diagnostics', this.getDiagnostics());
+  }
+
+  _setError(errorObj) {
+    this._clearTimers();
+    this.lastError = errorObj;
+    this.logger.error('Conn', errorObj.title, errorObj.detail);
+    this.fsm.transitionTo(ConnectionState.ERROR, { error: errorObj });
+    this._emit('error', errorObj);
+  }
+
+  _resolveRequestedPolicy() {
+    const mode = this.settings.connectionMode;
+    if (mode === 'relay') {
+      if (!hasValidTurnConfig(this.settings)) {
+        return {
+          ok: false,
+          error: {
+            code: 'TURN_NOT_CONFIGURED',
+            title: 'Server TURN non configurato',
+            detail: 'Hai selezionato la modalità "Cloud Relay (TURN)", ma non è stato inserito alcun server turn:/turns:.',
+            hint: 'Inserisci URL, username e credenziale TURN nella scheda Tecnico oppure passa alla modalità "Automatica" o "P2P Diretta".'
+          }
+        };
+      }
+      return { ok: true, policy: 'relay' };
+    }
+    return { ok: true, policy: 'all' };
+  }
+
+  /**
+   * Starts hosting a room identified by a 6-char room code.
+   */
+  startHost(roomCode = generateRoomCode()) {
+    if (!this._checkPeerJsAvailable()) return;
+    const resolved = this._resolveRequestedPolicy();
+    if (!resolved.ok) {
+      this._teardownPeer();
+      this._setError(resolved.error);
+      return;
+    }
+
+    const token = ++this.sessionToken;
+    this._teardownPeer();
+
+    this.role = 'host';
+    this.roomCode = normalizeRoomCode(roomCode) || generateRoomCode();
+    this.activeTransportPolicy = resolved.policy;
+    this.lastError = null;
+    this.diagnostics.signalingServer = this._describeSignaling();
+    this.diagnostics.activePolicy = resolved.policy;
+
+    this.fsm.transitionTo(ConnectionState.BOOTING, { roomCode: this.roomCode, role: 'host' });
+    this._emit('room', { roomCode: this.roomCode, role: 'host' });
+
+    const peerId = `${ROOM_PREFIX}${this.roomCode}`;
+    const opts = this._buildPeerOptions(resolved.policy);
+    this.logger.info('Conn', `Creazione stanza ${this.roomCode} (${resolved.policy === 'relay' ? 'Relay TURN' : 'P2P Diretto'})`, this.diagnostics.signalingServer);
+
+    try {
+      const peer = new globalThis.Peer(peerId, opts);
+      this.peer = peer;
+
+      peer.on('open', (id) => {
+        if (token !== this.sessionToken) return;
+        this.logger.info('Signaling', `Stanza pronta sul server di signaling`, id);
+        this.fsm.transitionTo(ConnectionState.HOST_WAITING, {
+          roomCode: this.roomCode,
+          role: 'host',
+          policy: resolved.policy
+        });
+        this._emit('room', { roomCode: this.roomCode, role: 'host' });
+      });
+
+      peer.on('connection', (conn) => {
+        if (token !== this.sessionToken) {
+          conn.close();
+          return;
+        }
+        this.logger.info('Conn', 'Richiesta di connessione in arrivo', conn.peer);
+        if (this.dataConn && this.dataConn.open) {
+          this.logger.warn('Conn', 'Sostituzione connessione precedente con nuovo dispositivo');
+          try {
+            this.dataConn.close();
+          } catch {
+            // Ignore
+          }
+        }
+        this._attachDataConnection(conn, token);
+      });
+
+      peer.on('call', (call) => {
+        if (token !== this.sessionToken) {
+          call.close();
+          return;
+        }
+        this.logger.info('Screen', 'Stream video in arrivo dal peer connesso');
+        this.mediaCall = call;
+        this._emit('incoming-call', { call });
+      });
+
+      peer.on('disconnected', () => {
+        if (token !== this.sessionToken) return;
+        this.logger.warn('Signaling', 'Disconnesso dal server di signaling');
+        if (!this.isConnected()) {
+          this.fsm.transitionTo(ConnectionState.RECONNECTING, { message: 'Connessione al server di signaling persa...' });
+        }
+        try {
+          peer.reconnect();
+        } catch {
+          // Ignore reconnect race
+        }
+      });
+
+      peer.on('error', (err) => {
+        if (token !== this.sessionToken) return;
+        const classified = classifyPeerError(err, this.settings.connectionMode);
+        this._setError(classified);
+      });
+    } catch (err) {
+      this._setError(classifyPeerError(err, this.settings.connectionMode));
+    }
+  }
+
+  /**
+   * Joins an existing room as a guest. Supports automatic TURN Relay fallback in 'auto' mode.
+   */
+  joinRoom(rawCode, forcePolicy = null) {
+    if (!this._checkPeerJsAvailable()) return;
+    const targetCode = normalizeRoomCode(rawCode);
+    if (targetCode.length !== 6) {
+      this._setError({
+        code: 'INVALID_ROOM_CODE',
+        title: 'Codice stanza non valido',
+        detail: `Il codice "${rawCode || ''}" non contiene 6 caratteri alfanumerici validi.`,
+        hint: 'Inserisci esattamente le 6 lettere/numeri visualizzati sull’altro dispositivo.'
+      });
+      return;
+    }
+
+    let policy = forcePolicy;
+    if (!policy) {
+      const resolved = this._resolveRequestedPolicy();
+      if (!resolved.ok) {
+        this._teardownPeer();
+        this._setError(resolved.error);
+        return;
+      }
+      policy = resolved.policy;
+    }
+
+    const token = ++this.sessionToken;
+    this._teardownPeer();
+
+    this.role = 'guest';
+    this.roomCode = targetCode;
+    this.activeTransportPolicy = policy;
+    this.lastError = null;
+    this.diagnostics.signalingServer = this._describeSignaling();
+    this.diagnostics.activePolicy = policy;
+
+    this._emit('room', { roomCode: this.roomCode, role: 'guest' });
+
+    const nextState = policy === 'relay' ? ConnectionState.CONNECTING_RELAY : ConnectionState.CONNECTING_DIRECT;
+    this.fsm.transitionTo(nextState, { roomCode: this.roomCode, role: 'guest', policy });
+
+    const guestId = `${GUEST_PREFIX}${generateRoomCode(6).toLowerCase()}-${Date.now().toString(36).slice(-4)}`;
+    const hostPeerId = `${ROOM_PREFIX}${this.roomCode}`;
+    const opts = this._buildPeerOptions(policy);
+
+    this.logger.info('Conn', `Connessione a stanza ${this.roomCode} (${policy === 'relay' ? 'Relay TURN' : 'P2P Diretto'})`, this.diagnostics.signalingServer);
+
+    const timeoutMs = policy === 'relay' ? RELAY_CONNECT_TIMEOUT_MS : DIRECT_CONNECT_TIMEOUT_MS;
+    this.connectTimer = setTimeout(() => {
+      if (token !== this.sessionToken || this.isConnected()) return;
+      this._handleDialFailure(targetCode, policy, {
+        code: 'TIMEOUT',
+        title: policy === 'relay' ? 'Timeout connessione Cloud Relay (TURN)' : 'Timeout connessione P2P diretta',
+        detail: `Nessuna risposta WebRTC entro ${Math.round(timeoutMs / 1000)} secondi.`,
+        hint: policy === 'relay'
+          ? 'Controlla la raggiungibilità e le credenziali del server TURN nella scheda Tecnico.'
+          : 'I due dispositivi potrebbero trovarsi su reti diverse o dietro un NAT restrittivo. Configura un server TURN nella scheda Tecnico per attivare il Relay.'
+      });
+    }, timeoutMs);
+
+    try {
+      const peer = new globalThis.Peer(guestId, opts);
+      this.peer = peer;
+
+      peer.on('open', () => {
+        if (token !== this.sessionToken) return;
+        const profile = detectDeviceProfile();
+        const conn = peer.connect(hostPeerId, {
+          reliable: true,
+          serialization: 'raw',
+          metadata: {
+            deviceName: this.settings.deviceName || profile.name,
+            platform: profile.platform,
+            version: APP_VERSION
+          }
+        });
+        this._attachDataConnection(conn, token);
+      });
+
+      peer.on('call', (call) => {
+        if (token !== this.sessionToken) {
+          call.close();
+          return;
+        }
+        this.logger.info('Screen', 'Stream video in arrivo dall’host');
+        this.mediaCall = call;
+        this._emit('incoming-call', { call });
+      });
+
+      peer.on('error', (err) => {
+        if (token !== this.sessionToken) return;
+        const classified = classifyPeerError(err, this.settings.connectionMode);
+        if (err?.type === 'webrtc' || err?.type === 'network') {
+          this._handleDialFailure(targetCode, policy, classified);
+        } else {
+          this._setError(classified);
+        }
+      });
+    } catch (err) {
+      this._setError(classifyPeerError(err, this.settings.connectionMode));
+    }
+  }
+
+  _handleDialFailure(targetCode, currentPolicy, errorObj) {
+    if (this.settings.connectionMode === 'auto' && currentPolicy === 'all') {
+      if (hasValidTurnConfig(this.settings)) {
+        this.logger.warn('Conn', 'P2P diretto fallito: avvio fallback automatico su Cloud Relay (TURN)...', errorObj.detail);
+        this.fsm.transitionTo(ConnectionState.FALLBACK_RELAY, {
+          roomCode: targetCode,
+          message: 'Passaggio automatico a Cloud Relay (TURN)...'
+        });
+        this.joinRoom(targetCode, 'relay');
+        return;
+      }
+      this._setError({
+        ...errorObj,
+        hint: 'Fallback automatico a Relay non disponibile perché nessun server TURN è configurato. Inserisci un server TURN nella scheda Tecnico oppure verifica che entrambi i dispositivi siano sulla stessa rete Wi-Fi.'
+      });
+      return;
+    }
+    this._setError(errorObj);
+  }
+
+  _attachDataConnection(conn, token) {
+    this.dataConn = conn;
+    const pc = conn.peerConnection;
+    if (pc) {
+      this._bindPeerConnectionEvents(pc, token);
+    }
+
+    conn.on('open', () => {
+      if (token !== this.sessionToken) return;
+      this._clearTimers();
+      if (conn.peerConnection) {
+        this._bindPeerConnectionEvents(conn.peerConnection, token);
+      }
+
+      const profile = detectDeviceProfile();
+      this.remotePeerInfo = {
+        deviceName: conn.metadata?.deviceName || 'Dispositivo AirDeck',
+        platform: conn.metadata?.platform || 'Web',
+        supportsScreenShare: true
+      };
+
+      this.logger.info('Conn', `Canale dati WebRTC aperto con ${this.remotePeerInfo.deviceName}`);
+      this.fsm.transitionTo(ConnectionState.CONNECTED, {
+        roomCode: this.roomCode,
+        remote: this.remotePeerInfo,
+        policy: this.activeTransportPolicy
+      });
+
+      this.sendControl({
+        type: 'hello',
+        deviceName: this.settings.deviceName || profile.name,
+        platform: profile.platform,
+        supportsScreenShare: Boolean(navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function'),
+        version: APP_VERSION
+      });
+
+      this._startStatsPolling(token);
+      this._emit('connected', { remote: this.remotePeerInfo, roomCode: this.roomCode });
+    });
+
+    conn.on('data', (data) => {
+      if (token !== this.sessionToken) return;
+      this._handleIncomingData(data);
+    });
+
+    conn.on('close', () => {
+      if (token !== this.sessionToken) return;
+      this.logger.warn('Conn', 'Connessione DataChannel chiusa dal dispositivo remoto');
+      this._stopStatsPolling();
+      this.remotePeerInfo = null;
+      this._emit('disconnected', { roomCode: this.roomCode, role: this.role });
+
+      if (this.role === 'host' && this.peer && !this.peer.destroyed) {
+        this.fsm.transitionTo(ConnectionState.HOST_WAITING, {
+          roomCode: this.roomCode,
+          role: 'host',
+          message: 'Dispositivo disconnesso. In attesa di riconnessione...'
+        });
+      } else {
+        this._setError({
+          code: 'PEER_DISCONNECTED',
+          title: 'Dispositivo disconnesso',
+          detail: 'La sessione WebRTC è stata interrotta dall’altro dispositivo.',
+          hint: 'Premi "Riprova" per riconnetterti oppure crea una nuova stanza.'
+        });
+      }
+    });
+
+    conn.on('error', (err) => {
+      if (token !== this.sessionToken) return;
+      const classified = classifyPeerError(err, this.settings.connectionMode);
+      this.logger.error('DataChannel', classified.title, classified.detail);
+    });
+  }
+
+  _bindPeerConnectionEvents(pc, token) {
+    if (pc.__airdeckBound) return;
+    pc.__airdeckBound = true;
+
+    const updateStates = () => {
+      if (token !== this.sessionToken) return;
+      this.diagnostics.iceConnectionState = pc.iceConnectionState || 'unknown';
+      this.diagnostics.peerConnectionState = pc.connectionState || 'unknown';
+      this.diagnostics.signalingState = pc.signalingState || 'unknown';
+      this._emit('diagnostics', this.getDiagnostics());
+    };
+
+    pc.addEventListener('iceconnectionstatechange', () => {
+      updateStates();
+      this.logger.info('ICE', `Stato ICE: ${pc.iceConnectionState}`);
+      if (pc.iceConnectionState === 'failed' && this.role === 'guest' && !this.isConnected()) {
+        this._handleDialFailure(this.roomCode, this.activeTransportPolicy, {
+          code: 'ICE_FAILED',
+          title: 'Connessione ICE fallita',
+          detail: 'Impossibile trovare un percorso di rete utilizzabile tra i due dispositivi.',
+          hint: 'Verifica di essere sulla stessa Wi-Fi o configura un server TURN nella scheda Tecnico.'
+        });
+      }
+    });
+    pc.addEventListener('connectionstatechange', updateStates);
+    pc.addEventListener('signalingstatechange', updateStates);
+    updateStates();
+  }
+
+  _handleIncomingData(data) {
+    if (typeof data === 'string') {
+      let msg;
+      try {
+        msg = JSON.parse(data);
+      } catch {
+        this.logger.warn('Data', 'Ricevuto messaggio JSON non valido');
+        return;
+      }
+      if (msg.type === 'hello') {
+        this.remotePeerInfo = {
+          deviceName: String(msg.deviceName || 'Dispositivo AirDeck').slice(0, 48),
+          platform: String(msg.platform || 'Web'),
+          supportsScreenShare: Boolean(msg.supportsScreenShare),
+          version: String(msg.version || '')
+        };
+        this.logger.info('Conn', `Handshake completato con ${this.remotePeerInfo.deviceName} (${this.remotePeerInfo.platform})`);
+        this._emit('peer-info', this.remotePeerInfo);
+        return;
+      }
+      this._emit('control', msg);
+      return;
+    }
+
+    // Binary file chunk frame (ArrayBuffer, TypedArray, or Blob)
+    this._emit('binary', data);
+  }
+
+  _startStatsPolling(token) {
+    this._stopStatsPolling();
+    const poll = async () => {
+      if (token !== this.sessionToken || !this.dataConn?.peerConnection) return;
+      const pc = this.dataConn.peerConnection;
+      try {
+        const stats = await pc.getStats();
+        let activePair = null;
+        const candidates = new Map();
+
+        stats.forEach((report) => {
+          if (report.type === 'local-candidate' || report.type === 'remote-candidate') {
+            candidates.set(report.id, report);
+          }
+          if (report.type === 'candidate-pair' && (report.selected || (report.nominated && report.state === 'succeeded'))) {
+            activePair = report;
+          }
+        });
+
+        if (!activePair) {
+          stats.forEach((report) => {
+            if (report.type === 'transport' && report.selectedCandidatePairId) {
+              activePair = stats.get(report.selectedCandidatePairId) || null;
+            }
+          });
+        }
+
+        if (activePair) {
+          const local = candidates.get(activePair.localCandidateId);
+          const remote = candidates.get(activePair.remoteCandidateId);
+          const localType = local?.candidateType || 'unknown';
+          const remoteType = remote?.candidateType || 'unknown';
+
+          let transportKind = 'P2P Diretto';
+          if (localType === 'relay' || remoteType === 'relay') {
+            transportKind = 'Cloud Relay (TURN)';
+          } else if (localType === 'host' && remoteType === 'host') {
+            transportKind = 'P2P Locale (LAN)';
+          } else if (localType === 'srflx' || localType === 'prflx' || remoteType === 'srflx' || remoteType === 'prflx') {
+            transportKind = 'P2P Diretto (STUN)';
+          }
+
+          this.diagnostics.localCandidateType = localType;
+          this.diagnostics.remoteCandidateType = remoteType;
+          this.diagnostics.transportKind = transportKind;
+          this.diagnostics.rttMs = typeof activePair.currentRoundTripTime === 'number'
+            ? Math.round(activePair.currentRoundTripTime * 1000)
+            : null;
+          this.diagnostics.bytesSent = activePair.bytesSent ?? this.diagnostics.bytesSent;
+          this.diagnostics.bytesReceived = activePair.bytesReceived ?? this.diagnostics.bytesReceived;
+        }
+
+        this.diagnostics.iceConnectionState = pc.iceConnectionState || this.diagnostics.iceConnectionState;
+        this.diagnostics.peerConnectionState = pc.connectionState || this.diagnostics.peerConnectionState;
+        this.diagnostics.signalingState = pc.signalingState || this.diagnostics.signalingState;
+        this._emit('diagnostics', this.getDiagnostics());
+      } catch {
+        // Ignore transient stats errors
+      }
+    };
+
+    poll();
+    this.statsTimer = setInterval(poll, STATS_POLL_INTERVAL_MS);
+  }
+
+  _stopStatsPolling() {
+    if (this.statsTimer) {
+      clearInterval(this.statsTimer);
+      this.statsTimer = null;
+    }
+  }
+
+  sendControl(obj) {
+    if (!this.isConnected()) return false;
+    try {
+      this.dataConn.send(JSON.stringify(obj));
+      return true;
+    } catch (err) {
+      this.logger.error('Send', 'Errore invio messaggio di controllo', err?.message || String(err));
+      return false;
+    }
+  }
+
+  sendBinary(buffer) {
+    if (!this.isConnected()) return false;
+    this.dataConn.send(buffer);
+    return true;
+  }
+
+  callPeer(stream, metadata = { kind: 'screen' }) {
+    if (!this.peer || !this.dataConn || !this.dataConn.peer) return null;
+    const call = this.peer.call(this.dataConn.peer, stream, { metadata });
+    this.mediaCall = call;
+    return call;
+  }
+
+  retry() {
+    if (this.role === 'guest' && this.roomCode) {
+      this.joinRoom(this.roomCode);
+    } else {
+      this.startHost(this.roomCode || generateRoomCode());
+    }
+  }
+
+  newRoom() {
+    this.startHost(generateRoomCode());
+  }
+
+  disconnect() {
+    this.sessionToken += 1;
+    this._teardownPeer();
+    this.startHost(generateRoomCode());
+  }
+
+  reinitializeWithSettings(newSettings) {
+    this.settings = newSettings;
+    this.diagnostics.signalingServer = this._describeSignaling();
+    this.logger.info('Settings', 'Applicazione nuove impostazioni di connessione...');
+    this.retry();
+  }
+}

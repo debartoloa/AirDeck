@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="AirDeck">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1d4ed8"/>
+      <stop offset="100%" stop-color="#1e40af"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="72%" cy="22%" r="60%">
+      <stop offset="0%" stop-color="#93c5fd" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#93c5fd" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="112" fill="url(#glow)"/>
+  <rect x="86" y="128" width="340" height="226" rx="40" fill="#ffffff" fill-opacity="0.12" stroke="#ffffff" stroke-width="24"/>
+  <line x1="256" y1="354" x2="256" y2="398" stroke="#bfdbfe" stroke-width="24" stroke-linecap="round"/>
+  <line x1="178" y1="398" x2="334" y2="398" stroke="#bfdbfe" stroke-width="24" stroke-linecap="round"/>
+  <path d="M168 214h164m-32-26 32 26-32 26" fill="none" stroke="#ffffff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M344 270H180m32-26-32 26 32 26" fill="none" stroke="#93c5fd" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M398 92a48 48 0 0 1 48 48" fill="none" stroke="#bfdbfe" stroke-width="16" stroke-linecap="round"/>
+  <path d="M398 58a82 82 0 0 1 82 82" fill="none" stroke="#bfdbfe" stroke-width="16" stroke-linecap="round" stroke-opacity="0.72"/>
+</svg>

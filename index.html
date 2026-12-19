@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="AirDeck">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="AirDeck — PWA multipiattaforma per trasferimento file P2P bidirezionale, appunti condivisi e screen mirroring WebRTC.">
+
+  <title>AirDeck — Trasferimento File &amp; Screen Mirroring P2P</title>
+
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="./assets/icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="data:image/png;base64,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">
+
+  <link rel="stylesheet" href="./css/style.css?v=0.1.0">
+</head>
+<body>
+  <div id="app-container">
+    <!-- Sticky Header with iOS Safe Area Top -->
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="brand">
+          <img src="./assets/icons/icon-192.png" alt="AirDeck" class="brand-logo" width="32" height="32">
+          <div class="brand-text">
+            <span class="brand-name">AirDeck</span>
+            <span id="connection-mode-pill" class="mode-pill">Auto P2P</span>
+          </div>
+        </div>
+        <div class="header-actions">
+          <span id="wakelock-badge" class="status-chip hidden" title="Schermo sempre acceso attivo">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+            </svg>
+            <span>Wake</span>
+          </span>
+          <button id="btn-install-pwa" class="chip-btn hidden" type="button" title="Installa AirDeck">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>Installa</span>
+          </button>
+          <span class="version-badge" id="app-version-badge">v0.1.0</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Non-Secure Context Banner -->
+    <div id="insecure-banner" class="alert-banner warning-banner hidden" role="alert">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path>
+        <path d="M12 9v4"></path>
+        <path d="M12 17h.01"></path>
+      </svg>
+      <div>
+        <strong>Contesto non sicuro (HTTP)</strong>
+        <p>Service Worker, Wake Lock e condivisione schermo richiedono HTTPS o <code>localhost</code>. Apri AirDeck via HTTPS per tutte le funzioni.</p>
+      </div>
+    </div>
+
+    <!-- Main Content -->
+    <main class="main-content">
+      <!-- Persistent Connection Error Card -->
+      <section id="error-card" class="card error-card hidden" role="alert">
+        <div class="error-header">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="8" x2="12" y2="12"></line>
+            <line x1="12" y1="16" x2="12.01" y2="16"></line>
+          </svg>
+          <div>
+            <h2 id="error-title" class="error-title">Errore di connessione</h2>
+            <p id="error-detail" class="error-detail"></p>
+          </div>
+        </div>
+        <p id="error-hint" class="error-hint"></p>
+        <div class="action-grid">
+          <button id="btn-error-retry" class="btn btn-primary" type="button">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path>
+              <path d="M21 3v5h-5"></path>
+              <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path>
+              <path d="M8 16H3v5"></path>
+            </svg>
+            <span>Riprova</span>
+          </button>
+          <button id="btn-error-tech" class="btn btn-secondary" type="button">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path>
+            </svg>
+            <span>Apri Tecnico</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- TAB 1: CONNETTI (Pairing) -->
+      <section id="tab-connect" class="tab-panel active" role="tabpanel" aria-labelledby="nav-connect">
+        <div class="card status-card">
+          <div class="status-row">
+            <div class="status-indicator-wrap">
+              <span id="status-dot" class="status-dot dot-loading" aria-hidden="true"></span>
+              <span id="status-spinner" class="spinner" aria-hidden="true"></span>
+            </div>
+            <div class="status-meta">
+              <div id="status-label" class="status-label">Avvio in corso...</div>
+              <div id="status-sublabel" class="status-sublabel">Preparazione del canale P2P WebRTC</div>
+            </div>
+            <span id="transport-badge" class="transport-badge">In attesa</span>
+          </div>
+
+          <div id="connected-actions" class="action-grid hidden mt-16">
+            <button id="btn-go-files" class="btn btn-primary" type="button">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+              </svg>
+              <span>Invia File</span>
+            </button>
+            <button id="btn-disconnect" class="btn btn-secondary" type="button">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
+                <line x1="12" y1="2" x2="12" y2="12"></line>
+              </svg>
+              <span>Disconnetti</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="pairing-layout">
+          <!-- Host Room Card -->
+          <div class="card">
+            <div class="card-head">
+              <h2>La Tua Stanza</h2>
+              <span class="subtle-pill">Accoppiamento Rapido</span>
+            </div>
+
+            <div class="room-code-box">
+              <div>
+                <span class="field-caption">Codice Stanza</span>
+                <div id="room-code-display" class="room-code" aria-live="polite">------</div>
+              </div>
+              <button id="btn-new-room" class="btn btn-secondary btn-compact" type="button" title="Genera nuovo codice stanza">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+                  <path d="M3 3v5h5"></path>
+                  <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
+                  <path d="M16 16h5v5"></path>
+                </svg>
+                <span>Rigenera</span>
+              </button>
+            </div>
+
+            <div class="qr-wrapper">
+              <div id="qr-container" class="qr-box" aria-label="QR Code collegamento stanza"></div>
+              <p class="qr-caption">Scansiona con lo smartphone o apri il link diretto</p>
+            </div>
+
+            <div class="action-grid">
+              <button id="btn-copy-link" class="btn btn-primary" type="button">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect>
+                  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path>
+                </svg>
+                <span id="copy-link-label">Copia Link</span>
+              </button>
+              <button id="btn-share-link" class="btn btn-secondary" type="button">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="18" cy="5" r="3"></circle>
+                  <circle cx="6" cy="12" r="3"></circle>
+                  <circle cx="18" cy="19" r="3"></circle>
+                  <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+                  <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+                </svg>
+                <span>Condividi</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Join Room & Mode Card -->
+          <div class="stack-col">
+            <div class="card">
+              <div class="card-head">
+                <h2>Unisciti a una Stanza</h2>
+              </div>
+              <form id="join-form" class="join-form" novalidate>
+                <label class="field-label" for="join-code-input">Inserisci codice a 6 caratteri</label>
+                <div class="join-row">
+                  <input
+                    id="join-code-input"
+                    class="text-input code-input"
+                    type="text"
+                    maxlength="6"
+                    autocomplete="off"
+                    autocapitalize="characters"
+                    spellcheck="false"
+                    placeholder="Es. A7K9M2"
+                  >
+                  <button id="btn-join-room" class="btn btn-secondary btn-join" type="submit">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path>
+                      <polyline points="10 17 15 12 10 7"></polyline>
+                      <line x1="15" y1="12" x2="3" y2="12"></line>
+                    </svg>
+                    <span>Connetti</span>
+                  </button>
+                </div>
+                <p id="join-error-msg" class="inline-error hidden"></p>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h2>Modalità di Connessione</h2>
+              </div>
+              <div class="mode-grid" id="connection-mode-grid" role="radiogroup" aria-label="Modalità di connessione">
+                <button type="button" class="select-card selected" data-mode="auto">
+                  <span class="check-badge" aria-hidden="true">✓</span>
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48 2.83 2.83M2 12h4m12 0h4"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                  </svg>
+                  <strong>Auto (P2P → Relay)</strong>
+                  <span>Preferisce P2P locale, fallback TURN</span>
+                </button>
+                <button type="button" class="select-card" data-mode="direct">
+                  <span class="check-badge" aria-hidden="true">✓</span>
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                    <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
+                    <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                    <line x1="12" y1="20" x2="12.01" y2="20"></line>
+                  </svg>
+                  <strong>Diretta / Locale</strong>
+                  <span>Solo WebRTC P2P / STUN</span>
+                </button>
+                <button type="button" class="select-card span-2" data-mode="relay">
+                  <span class="check-badge" aria-hidden="true">✓</span>
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"></path>
+                  </svg>
+                  <strong>Cloud Relay (TURN)</strong>
+                  <span>Passa sempre dal server TURN configurato</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: FILE & APPUNTI -->
+      <section id="tab-files" class="tab-panel" role="tabpanel" aria-labelledby="nav-files">
+        <div id="files-offline-notice" class="alert-banner warning-banner">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+            <line x1="12" y1="9" x2="12" y2="13"></line>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+          <div>
+            <strong>Nessun dispositivo connesso</strong>
+            <p>Collega prima un secondo dispositivo nella scheda <em>Connetti</em> per inviare file o appunti.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Invia File</h2>
+            <span class="subtle-pill" id="chunk-size-pill">Chunk 32 KB</span>
+          </div>
+
+          <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Trascina file qui o premi per selezionare">
+            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="17 8 12 3 7 8"></polyline>
+              <line x1="12" y1="3" x2="12" y2="15"></line>
+            </svg>
+            <strong>Trascina i file qui</strong>
+            <span>oppure seleziona più file dal dispositivo</span>
+            <input id="file-input" type="file" multiple class="sr-only">
+            <button id="btn-pick-files" class="btn btn-primary mt-12" type="button" disabled>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14"></path>
+              </svg>
+              <span>Seleziona File</span>
+            </button>
+          </div>
+
+          <div class="queue-header mt-16">
+            <h3>Coda Trasferimenti</h3>
+            <button id="btn-clear-transfers" class="btn btn-secondary btn-compact" type="button">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 6h18"></path>
+                <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
+                <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
+              </svg>
+              <span>Pulisci</span>
+            </button>
+          </div>
+
+          <div id="transfer-list" class="transfer-list">
+            <p class="empty-state">Nessun trasferimento ancora. I file inviati e ricevuti appariranno qui con velocità e avanzamento in tempo reale.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Appunti Condivisi (Testo &amp; Link)</h2>
+          </div>
+          <div class="clipboard-composer">
+            <textarea
+              id="clipboard-input"
+              class="text-input text-area"
+              rows="3"
+              placeholder="Incolla testo, note o un link da inviare subito all'altro dispositivo..."
+            ></textarea>
+            <div class="action-grid mt-12">
+              <button id="btn-send-clipboard" class="btn btn-secondary" type="button" disabled>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="22" y1="2" x2="11" y2="13"></line>
+                  <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                </svg>
+                <span>Invia Testo</span>
+              </button>
+              <button id="btn-paste-clipboard" class="btn btn-secondary" type="button">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect>
+                  <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
+                </svg>
+                <span>Incolla</span>
+              </button>
+            </div>
+            <p id="clipboard-feedback" class="inline-feedback hidden"></p>
+          </div>
+          <div id="clipboard-list" class="clipboard-list mt-16">
+            <p class="empty-state">Nessun testo condiviso nella sessione corrente.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: SCREEN MIRRORING -->
+      <section id="tab-screen" class="tab-panel" role="tabpanel" aria-labelledby="nav-screen">
+        <div id="screen-unsupported-banner" class="alert-banner warning-banner hidden" role="note">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path>
+            <path d="M12 9v4"></path>
+            <path d="M12 17h.01"></path>
+          </svg>
+          <div>
+            <strong>Condivisione schermo non supportata da questo browser</strong>
+            <p>Su iOS Safari o alcuni browser mobile <code>getDisplayMedia()</code> non è disponibile. Puoi comunque <strong>ricevere e visualizzare</strong> senza problemi lo schermo trasmesso da un PC.</p>
+          </div>
+        </div>
+
+        <div id="screen-error-banner" class="alert-banner error-banner hidden" role="alert">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="8" x2="12" y2="12"></line>
+            <line x1="12" y1="16" x2="12.01" y2="16"></line>
+          </svg>
+          <div>
+            <strong>Screen Mirroring</strong>
+            <p id="screen-error-text"></p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Screen Mirroring</h2>
+            <span id="screen-state-pill" class="subtle-pill">Inattivo</span>
+          </div>
+
+          <div class="player-wrap" id="screen-player-wrap">
+            <video id="screen-video" class="screen-video" autoplay playsinline></video>
+            <div id="screen-placeholder" class="screen-placeholder">
+              <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect width="20" height="14" x="2" y="3" rx="2"></rect>
+                <line x1="8" y1="21" x2="16" y2="21"></line>
+                <line x1="12" y1="17" x2="12" y2="21"></line>
+              </svg>
+              <strong>Nessuno stream attivo</strong>
+              <span>Avvia la condivisione dal PC o da questo dispositivo per visualizzare lo schermo in diretta.</span>
+            </div>
+          </div>
+
+          <div class="toggle-row mt-12">
+            <label class="switch-label" for="screen-audio-toggle">
+              <span>Includi audio di sistema (se supportato)</span>
+            </label>
+            <input id="screen-audio-toggle" type="checkbox" class="toggle-input" checked>
+          </div>
+
+          <div class="action-grid mt-12">
+            <button id="btn-screen-share" class="btn btn-primary" type="button" disabled>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M13 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3"></path>
+                <path d="M8 21h8"></path>
+                <path d="M12 17v4"></path>
+                <path d="m17 8 5-5"></path>
+                <path d="M17 3h5v5"></path>
+              </svg>
+              <span id="btn-screen-share-label">Condividi Schermo</span>
+            </button>
+            <button id="btn-screen-stop" class="btn btn-danger" type="button" disabled>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="6" y="6" width="12" height="12" rx="2"></rect>
+              </svg>
+              <span>Ferma</span>
+            </button>
+          </div>
+
+          <div class="action-grid mt-12">
+            <button id="btn-screen-fullscreen" class="btn btn-secondary" type="button" disabled>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 3H5a2 2 0 0 0-2 2v3"></path>
+                <path d="M21 8V5a2 2 0 0 0-2-2h-3"></path>
+                <path d="M3 16v3a2 2 0 0 0 2 2h3"></path>
+                <path d="M16 21h3a2 2 0 0 0 2-2v-3"></path>
+              </svg>
+              <span>Schermo Intero</span>
+            </button>
+            <button id="btn-screen-pip" class="btn btn-secondary" type="button" disabled>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect width="20" height="14" x="2" y="4" rx="2"></rect>
+                <rect width="8" height="5" x="12" y="11" rx="1"></rect>
+              </svg>
+              <span>Picture-in-Picture</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: PANNELLO DIAGNOSTICO (Modalità Tecnico) -->
+      <section id="tab-tech" class="tab-panel" role="tabpanel" aria-labelledby="nav-tech">
+        <div class="card">
+          <div class="card-head">
+            <h2>Diagnostica ICE / WebRTC</h2>
+            <span id="diag-fsm-pill" class="subtle-pill">BOOTING</span>
+          </div>
+          <div class="diag-grid">
+            <div class="diag-tile">
+              <span class="diag-key">Tipo Connessione</span>
+              <strong id="diag-transport" class="diag-val">Non connesso</strong>
+            </div>
+            <div class="diag-tile">
+              <span class="diag-key">Stato ICE</span>
+              <strong id="diag-ice-state" class="diag-val">new</strong>
+            </div>
+            <div class="diag-tile">
+              <span class="diag-key">Peer Connection</span>
+              <strong id="diag-pc-state" class="diag-val">new</strong>
+            </div>
+            <div class="diag-tile">
+              <span class="diag-key">Latenza (RTT)</span>
+              <strong id="diag-rtt" class="diag-val">-</strong>
+            </div>
+            <div class="diag-tile">
+              <span class="diag-key">Candidati (L / R)</span>
+              <strong id="diag-candidates" class="diag-val">- / -</strong>
+            </div>
+            <div class="diag-tile">
+              <span class="diag-key">Traffico TX / RX</span>
+              <strong id="diag-bytes" class="diag-val">0 B / 0 B</strong>
+            </div>
+            <div class="diag-tile span-2">
+              <span class="diag-key">Server Signaling Attivo</span>
+              <strong id="diag-signaling" class="diag-val mono">PeerJS Cloud (default)</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Impostazioni Connessione &amp; Dispositivo</h2>
+          </div>
+          <form id="settings-form" class="settings-form" novalidate>
+            <div class="form-group">
+              <label class="field-label" for="setting-device-name">Nome Dispositivo</label>
+              <input id="setting-device-name" class="text-input" type="text" maxlength="48" placeholder="Es. MacBook Ufficio">
+            </div>
+
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label class="field-label" for="setting-chunk-size">Dimensione Chunk File</label>
+                <select id="setting-chunk-size" class="text-input">
+                  <option value="16">16 KB (stabile su mobile)</option>
+                  <option value="32">32 KB (consigliato)</option>
+                  <option value="64">64 KB (veloce su LAN)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="field-label" for="setting-signaling-mode">Server Signaling</label>
+                <select id="setting-signaling-mode" class="text-input">
+                  <option value="default">PeerJS Cloud (default)</option>
+                  <option value="custom">Personalizzato (WS / WSS)</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="custom-signaling-fields" class="sub-panel hidden">
+              <div class="form-grid-2">
+                <div class="form-group">
+                  <label class="field-label" for="setting-sig-host">Host Signaling</label>
+                  <input id="setting-sig-host" class="text-input" type="text" placeholder="es. signaling.tuodominio.it">
+                </div>
+                <div class="form-group">
+                  <label class="field-label" for="setting-sig-port">Porta</label>
+                  <input id="setting-sig-port" class="text-input" type="number" min="1" max="65535" placeholder="443">
+                </div>
+              </div>
+              <div class="form-grid-2">
+                <div class="form-group">
+                  <label class="field-label" for="setting-sig-path">Path</label>
+                  <input id="setting-sig-path" class="text-input" type="text" placeholder="/peerjs">
+                </div>
+                <div class="toggle-row align-end">
+                  <label class="switch-label" for="setting-sig-secure">Usa TLS (WSS)</label>
+                  <input id="setting-sig-secure" type="checkbox" class="toggle-input" checked>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="field-label" for="setting-stun-urls">Server STUN (uno per riga)</label>
+              <textarea id="setting-stun-urls" class="text-input text-area mono" rows="2" placeholder="stun:stun.l.google.com:19302"></textarea>
+            </div>
+
+            <div class="sub-panel">
+              <span class="sub-panel-title">Server TURN (Cloud Relay)</span>
+              <div class="form-group">
+                <label class="field-label" for="setting-turn-url">URL TURN</label>
+                <input id="setting-turn-url" class="text-input mono" type="text" placeholder="turn:relay.tuodominio.it:3478?transport=udp">
+              </div>
+              <div class="form-grid-2">
+                <div class="form-group">
+                  <label class="field-label" for="setting-turn-user">Username TURN</label>
+                  <input id="setting-turn-user" class="text-input" type="text" autocomplete="off" placeholder="username">
+                </div>
+                <div class="form-group">
+                  <label class="field-label" for="setting-turn-pass">Password / Credenziale</label>
+                  <input id="setting-turn-pass" class="text-input" type="password" autocomplete="new-password" placeholder="credenziale">
+                </div>
+              </div>
+            </div>
+
+            <div class="toggle-list">
+              <div class="toggle-row">
+                <label class="switch-label" for="setting-autodownload">Download automatico file ricevuti</label>
+                <input id="setting-autodownload" type="checkbox" class="toggle-input" checked>
+              </div>
+              <div class="toggle-row">
+                <label class="switch-label" for="setting-wakelock">Schermo sempre acceso (Wake Lock)</label>
+                <input id="setting-wakelock" type="checkbox" class="toggle-input" checked>
+              </div>
+            </div>
+
+            <div class="action-grid mt-12">
+              <button id="btn-save-settings" class="btn btn-primary" type="submit">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                  <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                  <polyline points="7 3 7 8 15 8"></polyline>
+                </svg>
+                <span>Salva e Applica</span>
+              </button>
+              <button id="btn-reset-settings" class="btn btn-secondary" type="button">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+                  <path d="M3 3v5h5"></path>
+                </svg>
+                <span>Ripristina</span>
+              </button>
+            </div>
+            <p id="settings-feedback" class="inline-feedback hidden"></p>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Log Eventi di Connessione</h2>
+            <div class="btn-row">
+              <button id="btn-copy-logs" class="btn btn-secondary btn-compact" type="button">Copia</button>
+              <button id="btn-clear-logs" class="btn btn-secondary btn-compact" type="button">Pulisci</button>
+            </div>
+          </div>
+          <div id="event-log" class="event-log" role="log" aria-live="off"></div>
+        </div>
+      </section>
+
+      <footer class="app-footer">
+        <span>AirDeck <strong id="footer-version">v0.1.0</strong> — WebRTC P2P Zero-Build PWA</span>
+      </footer>
+    </main>
+
+    <!-- Fixed Bottom Navigation (NO env(safe-area-inset-bottom) per iOS standalone rule) -->
+    <nav class="bottom-nav" aria-label="Navigazione principale">
+      <button id="nav-connect" class="nav-item active" type="button" data-tab="tab-connect">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+        </svg>
+        <span>Connetti</span>
+      </button>
+      <button id="nav-files" class="nav-item" type="button" data-tab="tab-files">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path>
+          <polyline points="14 2 14 8 20 8"></polyline>
+        </svg>
+        <span>File</span>
+        <span id="nav-files-badge" class="nav-badge hidden">0</span>
+      </button>
+      <button id="nav-screen" class="nav-item" type="button" data-tab="tab-screen">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect width="20" height="14" x="2" y="3" rx="2"></rect>
+          <line x1="8" y1="21" x2="16" y2="21"></line>
+          <line x1="12" y1="17" x2="12" y2="21"></line>
+        </svg>
+        <span>Schermo</span>
+      </button>
+      <button id="nav-tech" class="nav-item" type="button" data-tab="tab-tech">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+        </svg>
+        <span>Tecnico</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Minimal MIT-licensed CDN core dependencies -->
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
+  <script type="module" src="./js/app.js?v=0.1.0"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+# Test outputs & temporary artifacts
+tests/output/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Logs & local environment
+*.log
+.env
+*.local
+
+# Runtimes / caches
+__pycache__/
+node_modules/
