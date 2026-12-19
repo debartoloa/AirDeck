@@ -9,7 +9,7 @@ LOG_FILE="${OUT_DIR}/last_run.log"
 exec > >(tee "${LOG_FILE}") 2>&1
 
 echo "=========================================="
-echo "  AirDeck CLI Test Suite (v0.2.0)"
+echo "  AirDeck CLI Test Suite (v0.2.1)"
 echo "  $(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 echo "=========================================="
 
@@ -87,12 +87,12 @@ else
   fail "Missing inline Base64 apple-touch-icon in index.html"
 fi
 
-if grep -q "APP_VERSION = '0.2.0'" "${ROOT_DIR}/js/config.js" \
-  && grep -q "CACHE_NAME = 'airdeck-v0.2.0'" "${ROOT_DIR}/sw.js" \
-  && grep -q "v0.2.0" "${ROOT_DIR}/index.html" \
-  && grep -q "0.2.0" "${ROOT_DIR}/CHANGELOG.md" \
-  && grep -q "0.2.0" "${ROOT_DIR}/README.md"; then
-  pass "Version 0.2.0 aligned across project files"
+if grep -q "APP_VERSION = '0.2.1'" "${ROOT_DIR}/js/config.js" \
+  && grep -q "CACHE_NAME = 'airdeck-v0.2.1'" "${ROOT_DIR}/sw.js" \
+  && grep -q "v0.2.1" "${ROOT_DIR}/index.html" \
+  && grep -q "0.2.1" "${ROOT_DIR}/CHANGELOG.md" \
+  && grep -q "0.2.1" "${ROOT_DIR}/README.md"; then
+  pass "Version 0.2.1 aligned across project files"
 else
   fail "Version alignment mismatch across project files"
 fi

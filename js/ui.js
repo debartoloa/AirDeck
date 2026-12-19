@@ -90,6 +90,7 @@ export class AirDeckUI {
       screenErrorBanner: document.getElementById('screen-error-banner'),
       screenErrorText: document.getElementById('screen-error-text'),
       screenIosBgNotice: document.getElementById('screen-ios-bg-notice'),
+      screenIosBgNoticeText: document.getElementById('screen-ios-bg-notice-text'),
       screenStatePill: document.getElementById('screen-state-pill'),
       screenPlayerWrap: document.getElementById('screen-player-wrap'),
       screenVideo: document.getElementById('screen-video'),
@@ -97,11 +98,14 @@ export class AirDeckUI {
       screenPlaceholderTitle: document.getElementById('screen-placeholder-title'),
       screenPlaceholderDesc: document.getElementById('screen-placeholder-desc'),
       screenAudioToggle: document.getElementById('screen-audio-toggle'),
+      screenVoipMicToggle: document.getElementById('screen-voip-mic-toggle'),
       btnScreenShare: document.getElementById('btn-screen-share'),
       btnScreenShareLabel: document.getElementById('btn-screen-share-label'),
       btnScreenStop: document.getElementById('btn-screen-stop'),
       btnScreenFullscreen: document.getElementById('btn-screen-fullscreen'),
       btnScreenPip: document.getElementById('btn-screen-pip'),
+      btnScreenMute: document.getElementById('btn-screen-mute'),
+      btnScreenMuteLabel: document.getElementById('btn-screen-mute-label'),
 
       diagFsmPill: document.getElementById('diag-fsm-pill'),
       diagTransport: document.getElementById('diag-transport'),
@@ -140,6 +144,7 @@ export class AirDeckUI {
 
     const profile = detectDeviceProfile();
     this.isAppleMobile = profile.platform === 'iOS' || profile.platform === 'iPadOS';
+    this.el.screenVoipMicToggle.checked = this.isAppleMobile;
     this.deferredInstallPrompt = null;
     this.activeTab = 'tab-connect';
 
@@ -345,7 +350,8 @@ export class AirDeckUI {
   _bindScreenControls() {
     this.el.btnScreenShare.addEventListener('click', () => {
       this.screenManager.startSharing({
-        includeAudio: this.el.screenAudioToggle.checked
+        includeAudio: this.el.screenAudioToggle.checked,
+        enableVoipMic: this.el.screenVoipMicToggle.checked
       });
     });
 
@@ -360,6 +366,17 @@ export class AirDeckUI {
     this.el.btnScreenPip.addEventListener('click', () => {
       this.screenManager.togglePiP(this.el.screenVideo);
     });
+
+    this.el.btnScreenMute.addEventListener('click', () => {
+      const video = this.el.screenVideo;
+      video.muted = !video.muted;
+      this._updateMuteButton();
+    });
+  }
+
+  _updateMuteButton() {
+    const isMuted = Boolean(this.el.screenVideo.muted);
+    this.el.btnScreenMuteLabel.textContent = isMuted ? 'Audio: Muto (Attiva)' : 'Audio: Attivo (Silenzia)';
   }
 
   _bindSettingsControls() {
@@ -443,6 +460,7 @@ export class AirDeckUI {
       }
       const profile = detectDeviceProfile();
     this.isAppleMobile = profile.platform === 'iOS' || profile.platform === 'iPadOS';
+    this.el.screenVoipMicToggle.checked = this.isAppleMobile;
     this.deferredInstallPrompt = null;
       this.el.installBtn.classList.add('hidden');
     });
@@ -451,6 +469,7 @@ export class AirDeckUI {
       this.el.installBtn.classList.add('hidden');
       const profile = detectDeviceProfile();
     this.isAppleMobile = profile.platform === 'iOS' || profile.platform === 'iPadOS';
+    this.el.screenVoipMicToggle.checked = this.isAppleMobile;
     this.deferredInstallPrompt = null;
     });
   }
@@ -769,6 +788,7 @@ export class AirDeckUI {
       supported,
       remoteStream,
       localVideoTrackCount = 0,
+      voipMicActive = false,
       mediaIceState = 'new',
       errorMessage
     } = snapshot;
@@ -781,6 +801,11 @@ export class AirDeckUI {
     }
     const showIosNote = this.isAppleMobile && (state === 'sharing' || state === 'starting');
     this.el.screenIosBgNotice.classList.toggle('hidden', !showIosNote);
+    if (showIosNote) {
+      this.el.screenIosBgNoticeText.textContent = voipMicActive
+        ? 'Keep-Alive VoIP attivo su iOS (microfono attivo per mantenere la sessione in background; audio muto di default sul PC).'
+        : 'Su iOS, attivare il Keep-Alive VoIP via microfono aiuta a evitare la sospensione del flusso video in background.';
+    }
 
     const labels = {
       idle: 'Inattivo',
@@ -835,6 +860,8 @@ export class AirDeckUI {
     const hasRemoteVideo = Boolean(remoteStream);
     this.el.btnScreenFullscreen.disabled = !hasRemoteVideo;
     this.el.btnScreenPip.disabled = !(hasRemoteVideo && document.pictureInPictureEnabled);
+    this.el.btnScreenMute.disabled = !hasRemoteVideo;
+    this._updateMuteButton();
   }
 
   renderLogs(entries) {

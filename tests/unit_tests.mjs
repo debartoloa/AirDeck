@@ -15,7 +15,7 @@ import {
 } from '../js/config.js';
 import { ConnectionManager } from '../js/connection.js';
 import { ConnectionFSM, ConnectionState, DiagnosticLogger } from '../js/fsm.js';
-import { ScreenManager, buildSilentWavDataUri } from '../js/screen.js';
+import { ScreenManager, combineMediaStreams } from '../js/screen.js';
 import { hasValidTurnConfig, loadSettings } from '../js/storage.js';
 import { decodeChunkPacket, encodeChunkPacket } from '../js/transfer.js';
 
@@ -80,8 +80,8 @@ class MockPeer extends MockEmitter {
 
 console.log('Running AirDeck unit tests...');
 
-await test('APP_VERSION is valid pre-release v0.2.0', () => {
-  assert.equal(APP_VERSION, '0.2.0');
+await test('APP_VERSION is valid pre-release v0.2.1', () => {
+  assert.equal(APP_VERSION, '0.2.1');
   assert.equal(MEDIA_ICE_GRACE_MS, 3000);
   assert.deepEqual(Array.from(SIGNALING_RETRY_DELAYS_MS), [1000, 2000, 4000, 8000]);
 });
@@ -308,15 +308,43 @@ await test('ScreenManager answers incoming call without args and logs remoteStre
   );
 });
 
-await test('buildSilentWavDataUri generates a valid 1-second silent PCM WAV data URI', () => {
-  const uri = buildSilentWavDataUri(1, 8000);
-  assert.equal(uri.startsWith('data:audio/wav;base64,'), true);
-  const raw = Buffer.from(uri.slice('data:audio/wav;base64,'.length), 'base64');
-  assert.equal(raw.subarray(0, 4).toString('ascii'), 'RIFF');
-  assert.equal(raw.subarray(8, 12).toString('ascii'), 'WAVE');
-  assert.equal(raw.byteLength, 44 + 8000);
-  assert.equal(raw[44], 128);
-  assert.equal(raw[raw.byteLength - 1], 128);
+await test('combineMediaStreams merges screen video and active VoIP mic audio without disabling mic', () => {
+  const vTrack = { kind: 'video', enabled: true, readyState: 'live' };
+  const mTrack = { kind: 'audio', enabled: true, readyState: 'live' };
+  const screenStream = { getVideoTracks: () => [vTrack], getAudioTracks: () => [], getTracks: () => [vTrack] };
+  const micStream = { getVideoTracks: () => [], getAudioTracks: () => [mTrack], getTracks: () => [mTrack] };
+
+  const combined = combineMediaStreams(screenStream, micStream);
+  assert.equal(combined.getVideoTracks().length, 1);
+  assert.equal(combined.getAudioTracks().length, 1);
+  assert.equal(combined.getAudioTracks()[0].enabled, true);
+});
+
+await test('ScreenManager stopSharing stops both screen and VoIP microphone tracks', () => {
+  const logger = new DiagnosticLogger(50);
+  const fakeCm = {
+    isConnected: () => true,
+    getRemotePeerId: () => 'airdeck-room-A7K9M2',
+    sendControl: () => true
+  };
+  const sm = new ScreenManager({ connectionManager: fakeCm, logger });
+
+  let screenStopped = false;
+  let micStopped = false;
+  const vTrack = { kind: 'video', readyState: 'live', stop: () => { screenStopped = true; } };
+  const mTrack = { kind: 'audio', readyState: 'live', stop: () => { micStopped = true; } };
+
+  sm.screenStream = { getTracks: () => [vTrack], getVideoTracks: () => [vTrack], getAudioTracks: () => [] };
+  sm.micStream = { getTracks: () => [mTrack], getVideoTracks: () => [], getAudioTracks: () => [mTrack] };
+  sm.localStream = combineMediaStreams(sm.screenStream, sm.micStream);
+  sm.state = 'sharing';
+
+  sm.stopSharing(true);
+  assert.equal(screenStopped, true);
+  assert.equal(micStopped, true);
+  assert.equal(sm.getSnapshot().voipMicActive, false);
+  assert.equal(sm.getSnapshot().state, 'idle');
+  sm.destroy();
 });
 
 await test('ScreenManager tolerates temporary ICE disconnect within grace period on foreground resume', async () => {

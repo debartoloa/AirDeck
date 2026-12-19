@@ -2,7 +2,7 @@
  * AirDeck core configuration and pure utility helpers.
  * Version must remain aligned across sw.js, index.html, CHANGELOG.md, README.md, and Git tag.
  */
-export const APP_VERSION = '0.2.0';
+export const APP_VERSION = '0.2.1';
 export const APP_NAME = 'AirDeck';
 
 export const ROOM_PREFIX = 'airdeck-room-';

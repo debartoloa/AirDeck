@@ -3,6 +3,16 @@
 Tutte le modifiche rilevanti a **AirDeck** sono documentate in questo file.
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
+## [0.2.1] - 2026-12-19
+
+### Changed
+- **Keep-Alive VoIP via Microfono per background iOS:** sostituito il precedente loop `<audio>` silenzioso con uno stream combinato (`getDisplayMedia()` + `getUserMedia({ audio: true })` opzionale, attivo di default su iOS/iPadOS). La traccia microfono resta abilitata sul mittente per mantenere il privilegio VoIP di iOS WebKit in background, mentre il player `<video>` sul PC rimane `muted` di default con pulsante dedicato **Audio: Muto / Attivo**.
+- **Rilascio immediato del microfono allo stop:** la chiusura della condivisione (dal pulsante in app o dall'indicatore rosso di iOS via `videoTrack.onended`) esegue `track.stop()` sia sulle tracce schermo che sul microfono per spegnere immediatamente il pallino arancione di iOS.
+- **Fallback elegante:** se l'utente rifiuta il permesso microfono, lo screen mirroring prosegue normalmente in solo video senza errori bloccanti.
+
+### Removed
+- Rimosso il precedente hack `<audio loop>` WAV silenzioso (`SilentAudioKeepAlive` / `buildSilentWavDataUri`).
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

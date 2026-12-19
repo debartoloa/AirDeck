@@ -1,132 +1,43 @@
 /**
  * AirDeck ScreenManager — Unidirectional screen mirroring with seamless role swap.
- * - Background Keep-Alive (sender only): silent 1s PCM WAV `<audio loop playsinline>`
- *   + Screen Wake Lock during active sharing.
- * - 3-second ICE freeze tolerance on `visibilitychange` so iOS foreground resume
- *   never resets an active MediaConnection or room prematurely.
- * - Validates active video tracks before placing `peer.call(remotePeerId, localStream)`.
- * - Keeps remote `<video>` strictly dedicated to `remoteStream` (no local mirror loop).
+ * - iOS Background Keep-Alive (VoIP strategy): combines `getDisplayMedia()` video tracks
+ *   with an active `getUserMedia({ audio: true })` microphone track into a single `MediaStream`
+ *   passed to `peer.call()`, keeping mic tracks enabled on sender (muted by default on PC receiver).
+ * - Immediately stops both screen and microphone tracks on stop / `videoTrack.ended` to release
+ *   the iOS orange microphone indicator.
+ * - 3-second ICE freeze tolerance on `visibilitychange` so foreground resume never resets
+ *   an active MediaConnection or room prematurely.
  */
-import { MEDIA_ICE_GRACE_MS } from './config.js';
+import { MEDIA_ICE_GRACE_MS, detectDeviceProfile } from './config.js';
 
 /**
- * Generates a valid 1-second silent mono 8-bit PCM WAV as a Base64 Data URI.
- * Pure function exported for unit testing.
+ * Combines screen video tracks and microphone (or system) audio tracks into one stream.
+ * Pure helper exported for unit testing.
  */
-export function buildSilentWavDataUri(durationSec = 1, sampleRate = 8000) {
-  const numSamples = Math.max(1, Math.floor(durationSec * sampleRate));
-  const byteLength = 44 + numSamples;
-  const buffer = new ArrayBuffer(byteLength);
-  const view = new DataView(buffer);
+export function combineMediaStreams(screenStream, micStream = null) {
+  const videoTracks = screenStream && typeof screenStream.getVideoTracks === 'function'
+    ? screenStream.getVideoTracks()
+    : [];
+  const micTracks = micStream && typeof micStream.getAudioTracks === 'function'
+    ? micStream.getAudioTracks()
+    : [];
+  const systemAudioTracks = screenStream && typeof screenStream.getAudioTracks === 'function'
+    ? screenStream.getAudioTracks()
+    : [];
 
-  const writeStr = (offset, str) => {
-    for (let i = 0; i < str.length; i += 1) {
-      view.setUint8(offset + i, str.charCodeAt(i));
-    }
+  // Keep microphone tracks enabled (required for iOS VoIP background privilege)
+  const audioTracks = micTracks.length > 0 ? micTracks : systemAudioTracks;
+  const combinedTracks = [...videoTracks, ...audioTracks];
+
+  if (typeof globalThis.MediaStream === 'function') {
+    return new globalThis.MediaStream(combinedTracks);
+  }
+  // Lightweight fallback for non-browser unit test environments
+  return {
+    getTracks: () => [...combinedTracks],
+    getVideoTracks: () => [...videoTracks],
+    getAudioTracks: () => [...audioTracks]
   };
-
-  writeStr(0, 'RIFF');
-  view.setUint32(4, 36 + numSamples, true);
-  writeStr(8, 'WAVE');
-  writeStr(12, 'fmt ');
-  view.setUint32(16, 16, true);       // PCM header size
-  view.setUint16(20, 1, true);        // PCM format
-  view.setUint16(22, 1, true);        // 1 channel (mono)
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate, true); // byte rate (sampleRate * 1 * 1)
-  view.setUint16(32, 1, true);        // block align
-  view.setUint16(34, 8, true);        // 8 bits per sample
-  writeStr(36, 'data');
-  view.setUint32(40, numSamples, true);
-
-  // 8-bit unsigned PCM silence is 128 (0x80)
-  const bytes = new Uint8Array(buffer);
-  bytes.fill(128, 44);
-
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  const b64 = typeof globalThis.btoa === 'function'
-    ? globalThis.btoa(binary)
-    : Buffer.from(bytes).toString('base64');
-  return `data:audio/wav;base64,${b64}`;
-}
-
-/**
- * Manages a silent `<audio loop playsinline>` element active strictly while sharing screen
- * to help keep iOS Safari/PWA WebRTC sessions alive briefly in background.
- */
-export class SilentAudioKeepAlive {
-  constructor(logger = null) {
-    this.logger = logger;
-    this.audioEl = null;
-    this.active = false;
-    this.dataUri = null;
-  }
-
-  isActive() {
-    return this.active;
-  }
-
-  start() {
-    if (this.active) return true;
-    if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
-      return false;
-    }
-
-    try {
-      if (!this.dataUri) {
-        this.dataUri = buildSilentWavDataUri(1, 8000);
-      }
-      const audio = document.createElement('audio');
-      audio.loop = true;
-      audio.playsInline = true;
-      audio.setAttribute('playsinline', '');
-      audio.volume = 0.01;
-      audio.src = this.dataUri;
-      this.audioEl = audio;
-      this.active = true;
-
-      const playPromise = audio.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch((err) => {
-          this.active = false;
-          if (this.logger) {
-            this.logger.warn('KeepAlive', 'Audio keep-alive silenzioso bloccato dal browser', err?.message || String(err));
-          }
-        });
-      }
-      if (this.logger) {
-        this.logger.info('KeepAlive', 'Audio keep-alive silenzioso avviato (condivisione schermo attiva)');
-      }
-      return true;
-    } catch (err) {
-      this.active = false;
-      if (this.logger) {
-        this.logger.warn('KeepAlive', 'Impossibile avviare audio keep-alive silenzioso', err?.message || String(err));
-      }
-      return false;
-    }
-  }
-
-  stop() {
-    const wasActive = this.active || Boolean(this.audioEl);
-    if (this.audioEl) {
-      try {
-        this.audioEl.pause();
-        this.audioEl.removeAttribute('src');
-        this.audioEl.load();
-      } catch {
-        // Ignore cleanup errors
-      }
-      this.audioEl = null;
-    }
-    this.active = false;
-    if (wasActive && this.logger) {
-      this.logger.info('KeepAlive', 'Audio keep-alive silenzioso arrestato');
-    }
-  }
 }
 
 export class ScreenManager {
@@ -137,7 +48,12 @@ export class ScreenManager {
     this.onStateChange = typeof onStateChange === 'function' ? onStateChange : () => {};
     this.iceGraceMs = typeof iceGraceMs === 'number' && iceGraceMs > 0 ? iceGraceMs : MEDIA_ICE_GRACE_MS;
 
+    const profile = detectDeviceProfile();
+    this.isAppleMobile = profile.platform === 'iOS' || profile.platform === 'iPadOS';
+
     this.state = 'idle'; // 'idle' | 'starting' | 'sharing' | 'receiving' | 'error'
+    this.screenStream = null;
+    this.micStream = null;
     this.localStream = null;
     this.remoteStream = null;
     this.activeCall = null;
@@ -145,7 +61,6 @@ export class ScreenManager {
     this.supported = this.isSupported();
     this.mediaIceState = 'new';
     this.iceGraceTimer = null;
-    this.keepAlive = new SilentAudioKeepAlive(logger);
 
     this._onVisibilityChange = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
@@ -170,6 +85,9 @@ export class ScreenManager {
     const localVideoTracks = this.localStream && typeof this.localStream.getVideoTracks === 'function'
       ? this.localStream.getVideoTracks()
       : [];
+    const micTracks = this.micStream && typeof this.micStream.getAudioTracks === 'function'
+      ? this.micStream.getAudioTracks().filter((t) => t.readyState !== 'ended')
+      : [];
     const remoteVideoTracks = this.remoteStream && typeof this.remoteStream.getVideoTracks === 'function'
       ? this.remoteStream.getVideoTracks()
       : [];
@@ -185,8 +103,8 @@ export class ScreenManager {
       localVideoTrackCount: localVideoTracks.length,
       remoteVideoTrackCount: remoteVideoTracks.length,
       remoteHasAudio: remoteAudioTracks.length > 0,
+      voipMicActive: micTracks.length > 0,
       mediaIceState: this.mediaIceState,
-      keepAliveActive: this.keepAlive.isActive(),
       errorMessage: this.errorMessage
     };
   }
@@ -251,7 +169,6 @@ export class ScreenManager {
       }
 
       if (ice === 'disconnected' || ice === 'failed') {
-        // Attempt seamless media re-call if we are the sender and still have a live localStream
         if (this.state === 'sharing' && this.localStream && this.connectionManager.isConnected()) {
           const liveTracks = this.localStream.getVideoTracks().filter((t) => t.readyState !== 'ended');
           if (liveTracks.length > 0) {
@@ -318,7 +235,6 @@ export class ScreenManager {
     call.on('close', () => {
       if (this.activeCall === call) {
         this._clearIceGraceTimer();
-        this.keepAlive.stop();
         this._stopLocalStream();
         this.activeCall = null;
         this.mediaIceState = 'closed';
@@ -335,7 +251,6 @@ export class ScreenManager {
       console.error('[AirDeck Screen] call.on(error) mittente:', err);
       this.logger.error('Screen', 'Errore call.on(error) durante trasmissione', detail);
       this._clearIceGraceTimer();
-      this.keepAlive.stop();
       this._stopLocalStream();
       this.state = 'error';
       this.errorMessage = `Errore stream WebRTC: ${detail}`;
@@ -343,7 +258,30 @@ export class ScreenManager {
     });
   }
 
-  async startSharing({ includeAudio = true } = {}) {
+  async _acquireVoipMicStream() {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      return null;
+    }
+    try {
+      const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const micTracks = micStream.getAudioTracks();
+      if (micTracks.length > 0) {
+        // Keep microphone tracks enabled so iOS preserves VoIP background execution privilege
+        this.logger.info('KeepAlive', `Keep-Alive VoIP attivo (${micTracks.length} traccia microfono attiva)`);
+        return micStream;
+      }
+      return null;
+    } catch (err) {
+      this.logger.warn(
+        'KeepAlive',
+        'Permesso microfono negato o non disponibile: avvio condivisione solo video',
+        err?.message || err?.name || String(err)
+      );
+      return null;
+    }
+  }
+
+  async startSharing({ includeAudio = true, enableVoipMic = this.isAppleMobile } = {}) {
     if (!this.supported) {
       this.state = 'error';
       this.errorMessage = 'Questo browser non supporta la condivisione schermo (getDisplayMedia). Puoi comunque ricevere lo schermo dal PC.';
@@ -363,8 +301,6 @@ export class ScreenManager {
     this.errorMessage = null;
     this._emit();
 
-    // Start silent audio keep-alive & Wake Lock inside user tap gesture for iOS Safari compatibility
-    this.keepAlive.start();
     if (this.wakeLockManager) {
       this.wakeLockManager.request();
     }
@@ -375,16 +311,15 @@ export class ScreenManager {
       this._stopRemoteOnly();
     }
 
-    let stream;
+    let screenStream;
     try {
-      stream = await navigator.mediaDevices.getDisplayMedia({
+      screenStream = await navigator.mediaDevices.getDisplayMedia({
         video: {
           frameRate: { ideal: 30, max: 60 }
         },
         audio: Boolean(includeAudio)
       });
     } catch (err) {
-      this.keepAlive.stop();
       if (err?.name === 'NotAllowedError' || err?.name === 'AbortError') {
         this.state = 'idle';
         this.errorMessage = null;
@@ -400,11 +335,10 @@ export class ScreenManager {
     }
 
     // Verify active video tracks before placing MediaConnection call
-    const videoTracks = typeof stream.getVideoTracks === 'function' ? stream.getVideoTracks() : [];
+    const videoTracks = typeof screenStream.getVideoTracks === 'function' ? screenStream.getVideoTracks() : [];
     const activeVideoTracks = videoTracks.filter((t) => t.readyState !== 'ended');
     if (activeVideoTracks.length === 0) {
-      this.keepAlive.stop();
-      stream.getTracks().forEach((t) => {
+      screenStream.getTracks().forEach((t) => {
         try { t.stop(); } catch { /* ignore */ }
       });
       this.state = 'error';
@@ -415,16 +349,24 @@ export class ScreenManager {
       return;
     }
 
-    this.localStream = stream;
+    // Optional / iOS VoIP Keep-Alive via active microphone track (graceful fallback if denied)
+    let micStream = null;
+    if (enableVoipMic) {
+      micStream = await this._acquireVoipMicStream();
+    }
+
+    this.screenStream = screenStream;
+    this.micStream = micStream;
+    this.localStream = combineMediaStreams(screenStream, micStream);
+
     const primaryTrack = activeVideoTracks[0];
     primaryTrack.addEventListener('ended', () => {
-      this.logger.info('Screen', 'Condivisione terminata dalla barra di sistema');
+      this.logger.info('Screen', 'Condivisione terminata dalla barra di sistema (rilascio schermo e microfono)');
       this.stopSharing();
     }, { once: true });
 
-    const call = this.connectionManager.callPeer(stream, { kind: 'screen' });
+    const call = this.connectionManager.callPeer(this.localStream, { kind: 'screen' });
     if (!call) {
-      this.keepAlive.stop();
       this._stopLocalStream();
       this.state = 'error';
       this.errorMessage = 'Impossibile avviare la chiamata media WebRTC verso il dispositivo remoto.';
@@ -441,9 +383,8 @@ export class ScreenManager {
   handleIncomingCall(call) {
     const callerId = call?.peer || 'sconosciuto';
 
-    // Enforce unidirectional mirroring: stop local share & keep-alive if peer takes over
-    if (this.localStream) {
-      this.keepAlive.stop();
+    // Enforce unidirectional mirroring: stop local share & mic if peer takes over
+    if (this.localStream || this.micStream || this.screenStream) {
       this._stopLocalStream();
     }
     if (this.activeCall && this.activeCall !== call) {
@@ -526,10 +467,9 @@ export class ScreenManager {
       return true;
     }
     if (msg.type === 'screen-takeover') {
-      if (this.state === 'sharing' || this.localStream) {
+      if (this.state === 'sharing' || this.localStream || this.micStream) {
         this.logger.info('Screen', 'Cambio ruolo: il dispositivo remoto inizia la condivisione');
         this._clearIceGraceTimer();
-        this.keepAlive.stop();
         this._stopLocalStream();
         if (this.activeCall) {
           try {
@@ -548,9 +488,8 @@ export class ScreenManager {
   }
 
   stopSharing(notifyRemote = true) {
-    const wasSharing = Boolean(this.localStream || this.state === 'sharing');
+    const wasSharing = Boolean(this.localStream || this.micStream || this.screenStream || this.state === 'sharing');
     this._clearIceGraceTimer();
-    this.keepAlive.stop();
     this._stopLocalStream();
     if (this.activeCall && wasSharing) {
       try {
@@ -572,7 +511,6 @@ export class ScreenManager {
 
   resetOnDisconnect() {
     this._clearIceGraceTimer();
-    this.keepAlive.stop();
     this._stopLocalStream();
     this._stopRemoteOnly();
     this.state = 'idle';
@@ -588,16 +526,35 @@ export class ScreenManager {
     }
   }
 
+  /**
+   * Stops every screen and microphone track immediately (releases iOS orange mic indicator).
+   */
   _stopLocalStream() {
-    if (this.localStream) {
-      this.localStream.getTracks().forEach((track) => {
+    const seen = new Set();
+    const stopStream = (stream) => {
+      if (!stream || typeof stream.getTracks !== 'function') return;
+      for (const track of stream.getTracks()) {
+        if (seen.has(track)) continue;
+        seen.add(track);
         try {
           track.stop();
         } catch {
           // Ignore
         }
-      });
-      this.localStream = null;
+      }
+    };
+
+    const hadMic = Boolean(this.micStream);
+    stopStream(this.localStream);
+    stopStream(this.screenStream);
+    stopStream(this.micStream);
+
+    this.localStream = null;
+    this.screenStream = null;
+    this.micStream = null;
+
+    if (hadMic && this.logger) {
+      this.logger.info('KeepAlive', 'Traccia microfono VoIP arrestata e rilasciata');
     }
   }
 
