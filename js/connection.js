@@ -4,6 +4,11 @@
  * - 'auto': Direct P2P first, automatic fallback to TURN Relay if configured (or explicit diagnostic error).
  * - 'direct': Direct P2P / STUN only.
  * - 'relay': Cloud Relay (TURN) enforced (`iceTransportPolicy: 'relay'`).
+ *
+ * iOS / Mobile Resilience:
+ * - Listens to `visibilitychange` and `pageshow` to silently run `peer.reconnect()` on foreground return.
+ * - Retries signaling with exponential backoff (1s, 2s, 4s, 8s) before surfacing a blocking error.
+ * - Decouples active WebRTC DataChannel / MediaConnection sessions from transient signaling drops.
  */
 import {
   APP_VERSION,
@@ -11,6 +16,7 @@ import {
   GUEST_PREFIX,
   RELAY_CONNECT_TIMEOUT_MS,
   ROOM_PREFIX,
+  SIGNALING_RETRY_DELAYS_MS,
   STATS_POLL_INTERVAL_MS,
   detectDeviceProfile,
   generateRoomCode,
@@ -18,6 +24,18 @@ import {
 } from './config.js';
 import { ConnectionState } from './fsm.js';
 import { hasValidTurnConfig } from './storage.js';
+
+const TRANSIENT_SIGNALING_ERROR_TYPES = new Set([
+  'network',
+  'disconnected',
+  'server-error',
+  'socket-error',
+  'socket-closed'
+]);
+
+function isTransientSignalingError(err) {
+  return Boolean(err && TRANSIENT_SIGNALING_ERROR_TYPES.has(err.type));
+}
 
 function classifyPeerError(err, mode) {
   const type = err?.type || '';
@@ -47,7 +65,7 @@ function classifyPeerError(err, mode) {
       hint: 'Aggiorna il browser o usa Chrome, Safari, Firefox o Edge.'
     };
   }
-  if (type === 'server-error' || type === 'network' || type === 'disconnected' || type === 'socket-error' || type === 'socket-closed') {
+  if (isTransientSignalingError(err)) {
     return {
       code: 'SIGNALING_ERROR',
       title: 'Server di signaling non raggiungibile',
@@ -74,11 +92,14 @@ function classifyPeerError(err, mode) {
 }
 
 export class ConnectionManager {
-  constructor({ fsm, logger, settings, onEvent }) {
+  constructor({ fsm, logger, settings, onEvent, retryDelaysMs = SIGNALING_RETRY_DELAYS_MS }) {
     this.fsm = fsm;
     this.logger = logger;
     this.settings = settings;
     this.onEvent = typeof onEvent === 'function' ? onEvent : () => {};
+    this.retryDelaysMs = Array.isArray(retryDelaysMs) && retryDelaysMs.length > 0
+      ? retryDelaysMs
+      : SIGNALING_RETRY_DELAYS_MS;
 
     this.peer = null;
     this.dataConn = null;
@@ -90,6 +111,11 @@ export class ConnectionManager {
     this.lastError = null;
     this.connectTimer = null;
     this.statsTimer = null;
+    this.signalingRetryTimer = null;
+    this.signalingRetryCount = 0;
+    this.signalingDeferredInBackground = false;
+    this.pendingSignalingError = null;
+    this.guestDialed = false;
     this.sessionToken = 0;
 
     this.diagnostics = {
@@ -105,10 +131,34 @@ export class ConnectionManager {
       signalingServer: 'PeerJS Cloud (default)',
       activePolicy: 'all'
     };
+
+    this._onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        this.handleAppResume('visibilitychange');
+      }
+    };
+    this._onPageShow = () => {
+      this.handleAppResume('pageshow');
+    };
+
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', this._onVisibilityChange);
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('pageshow', this._onPageShow);
+    }
   }
 
   _emit(type, payload = {}) {
     this.onEvent(type, payload);
+  }
+
+  _emitSignalingStatus(status, message = '', extra = {}) {
+    this._emit('signaling-status', { status, message, ...extra });
+  }
+
+  _isPageHidden() {
+    return typeof document !== 'undefined' && document.visibilityState === 'hidden';
   }
 
   getRoomCode() {
@@ -133,6 +183,26 @@ export class ConnectionManager {
 
   isConnected() {
     return Boolean(this.dataConn && this.dataConn.open);
+  }
+
+  /**
+   * Returns true if a screen mirroring MediaConnection is currently active.
+   */
+  isMediaActive() {
+    if (!this.mediaCall) return false;
+    if (this.mediaCall.open) return true;
+    const pc = this.mediaCall.peerConnection;
+    if (pc && (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed')) {
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * True whenever DataChannel or Screen Mirroring is active and must not be disrupted by signaling drops.
+   */
+  hasActiveSession() {
+    return this.isConnected() || this.isMediaActive();
   }
 
   updateSettings(newSettings) {
@@ -200,6 +270,20 @@ export class ConnectionManager {
     return true;
   }
 
+  _clearSignalingRetryTimer() {
+    if (this.signalingRetryTimer) {
+      clearTimeout(this.signalingRetryTimer);
+      this.signalingRetryTimer = null;
+    }
+  }
+
+  _resetSignalingRetryState() {
+    this._clearSignalingRetryTimer();
+    this.signalingRetryCount = 0;
+    this.signalingDeferredInBackground = false;
+    this.pendingSignalingError = null;
+  }
+
   _clearTimers() {
     if (this.connectTimer) {
       clearTimeout(this.connectTimer);
@@ -209,10 +293,13 @@ export class ConnectionManager {
       clearInterval(this.statsTimer);
       this.statsTimer = null;
     }
+    this._clearSignalingRetryTimer();
   }
 
   _teardownPeer() {
     this._clearTimers();
+    this._resetSignalingRetryState();
+    this.guestDialed = false;
     if (this.mediaCall) {
       try {
         this.mediaCall.close();
@@ -245,15 +332,158 @@ export class ConnectionManager {
     this.diagnostics.localCandidateType = '-';
     this.diagnostics.remoteCandidateType = '-';
     this.diagnostics.rttMs = null;
+    this._emitSignalingStatus('idle', '');
     this._emit('diagnostics', this.getDiagnostics());
   }
 
   _setError(errorObj) {
     this._clearTimers();
+    this._resetSignalingRetryState();
+    this._emitSignalingStatus('idle', '');
     this.lastError = errorObj;
     this.logger.error('Conn', errorObj.title, errorObj.detail);
     this.fsm.transitionTo(ConnectionState.ERROR, { error: errorObj });
     this._emit('error', errorObj);
+  }
+
+  /**
+   * Called on `visibilitychange` (visible) and `pageshow` (e.g. returning to PWA on iOS).
+   * Silently reconnects signaling if disconnected, preserving any active room / P2P / mirroring session.
+   */
+  handleAppResume(source = 'visibilitychange') {
+    if (!this.peer || this.peer.destroyed) return false;
+    if (!this.peer.disconnected && !this.signalingDeferredInBackground) return false;
+
+    const token = this.sessionToken;
+    this.logger.info('Signaling', `Ripristino app (${source}): riconnessione automatica al signaling...`);
+    this._clearSignalingRetryTimer();
+    this.signalingDeferredInBackground = false;
+    this.signalingRetryCount = 0;
+
+    this._emitSignalingStatus('reconnecting', 'Riconnessione al signaling in corso...', {
+      attempt: 1,
+      maxAttempts: this.retryDelaysMs.length
+    });
+
+    try {
+      this.peer.reconnect();
+      return true;
+    } catch (err) {
+      this.logger.warn('Signaling', 'Tentativo immediato di riconnessione fallito, avvio backoff', err?.message || String(err));
+      this._scheduleSignalingReconnect(token, 'resume-failed', classifyPeerError(err, this.settings.connectionMode));
+      return false;
+    }
+  }
+
+  /**
+   * Handles PeerJS `disconnected` and transient signaling/WebSocket errors with exponential backoff.
+   * Never disrupts an active P2P DataChannel or Screen Mirroring session.
+   */
+  _scheduleSignalingReconnect(token, reason, errorObj = null) {
+    if (token !== this.sessionToken || !this.peer || this.peer.destroyed) return;
+
+    if (errorObj) {
+      this.pendingSignalingError = errorObj;
+    }
+
+    // If app is suspended in background (iOS), defer retry until foreground resume
+    if (this._isPageHidden()) {
+      this.signalingDeferredInBackground = true;
+      this.logger.info('Signaling', `App in background (${reason}): riconnessione rimandata al ritorno in primo piano`);
+      return;
+    }
+
+    // Avoid scheduling duplicate parallel backoff timers
+    if (this.signalingRetryTimer) return;
+
+    const maxAttempts = this.retryDelaysMs.length;
+    if (this.signalingRetryCount >= maxAttempts) {
+      if (this.hasActiveSession()) {
+        this.logger.warn(
+          'Signaling',
+          `Signaling non raggiungibile dopo ${maxAttempts} tentativi, ma la sessione P2P/Mirroring resta attiva`
+        );
+        this._emitSignalingStatus('degraded', 'Signaling offline (sessione P2P attiva)', {
+          attempt: maxAttempts,
+          maxAttempts
+        });
+        return;
+      }
+
+      const finalError = this.pendingSignalingError || {
+        code: 'SIGNALING_ERROR',
+        title: 'Server di signaling non raggiungibile',
+        detail: `Impossibile ristabilire la connessione al signaling dopo ${maxAttempts} tentativi automatici.`,
+        hint: 'Controlla la connessione Internet e premi "Riprova", oppure configura un server di signaling personalizzato nella scheda Tecnico.'
+      };
+      this._setError(finalError);
+      return;
+    }
+
+    const delayMs = this.retryDelaysMs[this.signalingRetryCount];
+    this.signalingRetryCount += 1;
+    const attempt = this.signalingRetryCount;
+
+    this.logger.warn(
+      'Signaling',
+      `Riconnessione al signaling (${attempt}/${maxAttempts}) tra ${Math.round(delayMs / 1000)}s...`,
+      reason
+    );
+
+    this._emitSignalingStatus('reconnecting', `Riconnessione al signaling in corso... (${attempt}/${maxAttempts})`, {
+      attempt,
+      maxAttempts
+    });
+
+    this.signalingRetryTimer = setTimeout(() => {
+      this.signalingRetryTimer = null;
+      if (token !== this.sessionToken || !this.peer || this.peer.destroyed) return;
+
+      if (this._isPageHidden()) {
+        this.signalingDeferredInBackground = true;
+        return;
+      }
+
+      if (!this.peer.disconnected) {
+        this._handleSignalingRecovered(token);
+        return;
+      }
+
+      try {
+        this.peer.reconnect();
+      } catch (err) {
+        this.logger.warn('Signaling', `Errore durante peer.reconnect() (${attempt}/${maxAttempts})`, err?.message || String(err));
+        this._scheduleSignalingReconnect(token, 'reconnect-throw', classifyPeerError(err, this.settings.connectionMode));
+      }
+    }, delayMs);
+  }
+
+  /**
+   * Restores clean UI state after signaling reconnects without regenerating room ID or breaking P2P.
+   */
+  _handleSignalingRecovered(token) {
+    if (token !== this.sessionToken) return;
+    const hadRetries = this.signalingRetryCount > 0 || this.signalingDeferredInBackground || Boolean(this.pendingSignalingError);
+    this._resetSignalingRetryState();
+    this._emitSignalingStatus('connected', '');
+
+    if (this.hasActiveSession()) {
+      if (hadRetries) {
+        this.logger.info('Signaling', 'Signaling ripristinato (sessione P2P/Mirroring mantenuta attiva)');
+      }
+      if (this.fsm.getState() !== ConnectionState.CONNECTED) {
+        this.fsm.transitionTo(ConnectionState.CONNECTED, {
+          roomCode: this.roomCode,
+          remote: this.remotePeerInfo,
+          policy: this.activeTransportPolicy
+        });
+      } else {
+        // Trigger UI refresh to ensure "Connesso" banner and error card are clean
+        this._emit('connected', { remote: this.remotePeerInfo, roomCode: this.roomCode });
+      }
+      return true;
+    }
+    return false;
   }
 
   _resolveRequestedPolicy() {
@@ -310,7 +540,11 @@ export class ConnectionManager {
 
       peer.on('open', (id) => {
         if (token !== this.sessionToken) return;
-        this.logger.info('Signaling', `Stanza pronta sul server di signaling`, id);
+        // Preserve active P2P/Mirroring session on signaling reconnect without resetting room
+        if (this._handleSignalingRecovered(token)) {
+          return;
+        }
+        this.logger.info('Signaling', 'Stanza pronta sul server di signaling', id);
         this.fsm.transitionTo(ConnectionState.HOST_WAITING, {
           roomCode: this.roomCode,
           role: 'host',
@@ -349,19 +583,21 @@ export class ConnectionManager {
       peer.on('disconnected', () => {
         if (token !== this.sessionToken) return;
         this.logger.warn('Signaling', 'Disconnesso dal server di signaling');
-        if (!this.isConnected()) {
-          this.fsm.transitionTo(ConnectionState.RECONNECTING, { message: 'Connessione al server di signaling persa...' });
-        }
-        try {
-          peer.reconnect();
-        } catch {
-          // Ignore reconnect race
-        }
+        this._scheduleSignalingReconnect(token, 'peer-disconnected');
       });
 
       peer.on('error', (err) => {
         if (token !== this.sessionToken) return;
         const classified = classifyPeerError(err, this.settings.connectionMode);
+        if (isTransientSignalingError(err)) {
+          this._scheduleSignalingReconnect(token, err.type || 'signaling-error', classified);
+          return;
+        }
+        // Keep active P2P session alive on non-fatal signaling noise
+        if (this.hasActiveSession() && err?.type !== 'browser-incompatible') {
+          this.logger.warn('Signaling', `Errore secondario ignorato con sessione P2P attiva: ${classified.title}`, classified.detail);
+          return;
+        }
         this._setError(classified);
       });
     } catch (err) {
@@ -403,6 +639,7 @@ export class ConnectionManager {
     this.roomCode = targetCode;
     this.activeTransportPolicy = policy;
     this.lastError = null;
+    this.guestDialed = false;
     this.diagnostics.signalingServer = this._describeSignaling();
     this.diagnostics.activePolicy = policy;
 
@@ -436,6 +673,15 @@ export class ConnectionManager {
 
       peer.on('open', () => {
         if (token !== this.sessionToken) return;
+        // If reconnecting signaling while P2P/Mirroring is already active, just restore UI state
+        if (this._handleSignalingRecovered(token)) {
+          return;
+        }
+        // Only dial the host once on initial open (not on subsequent signaling reconnects)
+        if (this.guestDialed && this.dataConn) {
+          return;
+        }
+        this.guestDialed = true;
         const profile = detectDeviceProfile();
         const conn = peer.connect(hostPeerId, {
           reliable: true,
@@ -459,10 +705,24 @@ export class ConnectionManager {
         this._emit('incoming-call', { call });
       });
 
+      peer.on('disconnected', () => {
+        if (token !== this.sessionToken) return;
+        this.logger.warn('Signaling', 'Disconnesso dal server di signaling');
+        this._scheduleSignalingReconnect(token, 'peer-disconnected');
+      });
+
       peer.on('error', (err) => {
         if (token !== this.sessionToken) return;
         const classified = classifyPeerError(err, this.settings.connectionMode);
-        if (err?.type === 'webrtc' || err?.type === 'network') {
+        if (isTransientSignalingError(err)) {
+          this._scheduleSignalingReconnect(token, err.type || 'signaling-error', classified);
+          return;
+        }
+        if (this.hasActiveSession()) {
+          this.logger.warn('Signaling', `Errore secondario ignorato con sessione P2P attiva: ${classified.title}`, classified.detail);
+          return;
+        }
+        if (err?.type === 'webrtc') {
           this._handleDialFailure(targetCode, policy, classified);
         } else {
           this._setError(classified);
@@ -502,7 +762,10 @@ export class ConnectionManager {
 
     conn.on('open', () => {
       if (token !== this.sessionToken) return;
-      this._clearTimers();
+      if (this.connectTimer) {
+        clearTimeout(this.connectTimer);
+        this.connectTimer = null;
+      }
       if (conn.peerConnection) {
         this._bindPeerConnectionEvents(conn.peerConnection, token);
       }
@@ -525,7 +788,11 @@ export class ConnectionManager {
         type: 'hello',
         deviceName: this.settings.deviceName || profile.name,
         platform: profile.platform,
-        supportsScreenShare: Boolean(navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function'),
+        supportsScreenShare: Boolean(
+          typeof navigator !== 'undefined'
+          && navigator.mediaDevices
+          && typeof navigator.mediaDevices.getDisplayMedia === 'function'
+        ),
         version: APP_VERSION
       });
 
@@ -744,5 +1011,16 @@ export class ConnectionManager {
     this.diagnostics.signalingServer = this._describeSignaling();
     this.logger.info('Settings', 'Applicazione nuove impostazioni di connessione...');
     this.retry();
+  }
+
+  destroy() {
+    this.sessionToken += 1;
+    this._teardownPeer();
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', this._onVisibilityChange);
+    }
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('pageshow', this._onPageShow);
+    }
   }
 }

@@ -52,6 +52,8 @@ function bootstrap() {
         ui.renderRoom(payload.roomCode);
       } else if (eventType === 'diagnostics' && ui) {
         ui.renderDiagnostics(payload);
+      } else if (eventType === 'signaling-status' && ui) {
+        ui.renderSignalingStatus(payload);
       } else if (eventType === 'control') {
         const handledByTransfer = transferManager ? transferManager.handleControlMessage(payload) : false;
         if (!handledByTransfer && screenManager) {

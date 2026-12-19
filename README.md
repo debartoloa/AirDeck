@@ -1,4 +1,4 @@
-# AirDeck (`v0.1.0`)
+# AirDeck (`v0.1.1`)
 
 **AirDeck** è una **Progressive Web App (PWA)** multipiattaforma (Android, iOS, Windows, macOS, Linux, ChromeOS) progettata per il **trasferimento file bidirezionale**, gli **appunti condivisi** e lo **screen mirroring** tra dispositivi tramite **WebRTC**.
 
@@ -12,7 +12,7 @@ Zero build step, zero framework pesanti: puro HTML5, CSS3 e Vanilla ES6+ Modules
 
 - **Accoppiamento Rapido (Pairing):** genera automaticamente un codice stanza breve di 6 caratteri e un QR Code SVG con link diretto `?room=XXXXXX`. Supporta anche ingresso manuale del codice e condivisione nativa.
 - **Architettura di Connessione Ibrida (`ConnectionManager`):**
-  - **Auto (P2P → Relay):** preferisce WebRTC P2P diretto; se la connessione fallisce o va in timeout e hai configurato un server TURN, attiva automaticamente il fallback su Cloud Relay.
+  - **Auto (P2P → Relay):** preferisce WebRTC P2P diretto; se la connessione fallisce o va in timeout e hai configurato un server TURN, attiva automaticamente il fallback su Cloud Relay. Include riconnessione automatica al signaling con backoff (1s → 2s → 4s → 8s) e ripristino trasparente al ritorno dal background su iOS/iPadOS senza interrompere trasferimenti o screen mirroring attivi.
   - **Diretta / Locale:** WebRTC P2P ad alta velocità sulla stessa Wi-Fi o via STUN.
   - **Cloud Relay (TURN):** instradamento forzato tramite server TURN personalizzabile per reti diverse o NAT restrittivi.
   - Supporto per server di signaling **PeerServer** personalizzato (`ws://` / `wss://`).
@@ -99,7 +99,7 @@ chmod +x tests/run_all.sh
 ./tests/run_all.sh
 ```
 
-Verifica integrità file PWA, validità JSON/manifest, allineamento versione `0.1.0`, sintassi JS (`node --check`), unit test ES modules (`node tests/unit_tests.mjs`), raggiungibilità CDN e servibilità HTTP locale.
+Verifica integrità file PWA, validità JSON/manifest, allineamento versione `0.1.1`, sintassi JS (`node --check`), unit test ES modules (`node tests/unit_tests.mjs`), raggiungibilità CDN e servibilità HTTP locale.
 
 ---
 

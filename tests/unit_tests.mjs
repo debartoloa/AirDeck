@@ -5,30 +5,85 @@ import assert from 'node:assert/strict';
 import {
   APP_VERSION,
   ROOM_CODE_LENGTH,
+  SIGNALING_RETRY_DELAYS_MS,
   formatBytes,
   formatSpeed,
   generateRoomCode,
   isValidRoomCode,
   normalizeRoomCode
 } from '../js/config.js';
+import { ConnectionManager } from '../js/connection.js';
 import { ConnectionFSM, ConnectionState, DiagnosticLogger } from '../js/fsm.js';
-import { hasValidTurnConfig } from '../js/storage.js';
+import { hasValidTurnConfig, loadSettings } from '../js/storage.js';
 import { decodeChunkPacket, encodeChunkPacket } from '../js/transfer.js';
 
 let passed = 0;
-function test(name, fn) {
-  fn();
+async function test(name, fn) {
+  await fn();
   passed += 1;
   console.log(`  [PASS] ${name}`);
 }
 
+class MockEmitter {
+  constructor() {
+    this.handlers = new Map();
+  }
+  on(event, fn) {
+    if (!this.handlers.has(event)) this.handlers.set(event, []);
+    this.handlers.get(event).push(fn);
+  }
+  emit(event, ...args) {
+    for (const fn of this.handlers.get(event) || []) {
+      fn(...args);
+    }
+  }
+}
+
+class MockDataConn extends MockEmitter {
+  constructor(peerId) {
+    super();
+    this.peer = peerId;
+    this.open = false;
+    this.metadata = { deviceName: 'iPhone Test', platform: 'iOS' };
+    this.sent = [];
+  }
+  send(data) {
+    this.sent.push(data);
+  }
+  close() {
+    this.open = false;
+  }
+}
+
+class MockPeer extends MockEmitter {
+  constructor(id) {
+    super();
+    this.id = id;
+    this.disconnected = false;
+    this.destroyed = false;
+    this.reconnectCalls = 0;
+    this.connectCalls = 0;
+  }
+  reconnect() {
+    this.reconnectCalls += 1;
+  }
+  connect(targetId) {
+    this.connectCalls += 1;
+    return new MockDataConn(targetId);
+  }
+  destroy() {
+    this.destroyed = true;
+  }
+}
+
 console.log('Running AirDeck unit tests...');
 
-test('APP_VERSION is valid pre-release v0.1.0', () => {
-  assert.equal(APP_VERSION, '0.1.0');
+await test('APP_VERSION is valid pre-release v0.1.1', () => {
+  assert.equal(APP_VERSION, '0.1.1');
+  assert.deepEqual(Array.from(SIGNALING_RETRY_DELAYS_MS), [1000, 2000, 4000, 8000]);
 });
 
-test('generateRoomCode returns valid 6-char readable code', () => {
+await test('generateRoomCode returns valid 6-char readable code', () => {
   for (let i = 0; i < 30; i += 1) {
     const code = generateRoomCode();
     assert.equal(code.length, ROOM_CODE_LENGTH);
@@ -36,20 +91,20 @@ test('generateRoomCode returns valid 6-char readable code', () => {
   }
 });
 
-test('normalizeRoomCode strips invalid chars and uppercases', () => {
+await test('normalizeRoomCode strips invalid chars and uppercases', () => {
   assert.equal(normalizeRoomCode('a7-k9 m2!'), 'A7K9M2');
   assert.equal(normalizeRoomCode('abcdefghi'), 'ABCDEF');
   assert.equal(normalizeRoomCode(''), '');
 });
 
-test('isValidRoomCode rejects ambiguous/short codes', () => {
+await test('isValidRoomCode rejects ambiguous/short codes', () => {
   assert.equal(isValidRoomCode('A7K9M2'), true);
   assert.equal(isValidRoomCode('A7K9M'), false);
   assert.equal(isValidRoomCode('0O1IAB'), false);
   assert.equal(isValidRoomCode('a7k9m2'), false);
 });
 
-test('encodeChunkPacket / decodeChunkPacket binary round-trip', () => {
+await test('encodeChunkPacket / decodeChunkPacket binary round-trip', () => {
   const payload = new Uint8Array([0, 1, 2, 127, 128, 254, 255, 42]);
   const encoded = encodeChunkPacket(123456, 78, payload);
   assert.equal(encoded.byteLength, 8 + payload.byteLength);
@@ -60,11 +115,11 @@ test('encodeChunkPacket / decodeChunkPacket binary round-trip', () => {
   assert.deepEqual(Array.from(decoded.payload), Array.from(payload));
 });
 
-test('decodeChunkPacket rejects truncated buffers', () => {
+await test('decodeChunkPacket rejects truncated buffers', () => {
   assert.throws(() => decodeChunkPacket(new Uint8Array([1, 2, 3])));
 });
 
-test('ConnectionFSM allows valid lifecycle and rejects invalid jump', () => {
+await test('ConnectionFSM allows valid lifecycle and rejects invalid jump', () => {
   const logger = new DiagnosticLogger(3);
   const fsm = new ConnectionFSM(logger);
   assert.equal(fsm.getState(), ConnectionState.BOOTING);
@@ -86,14 +141,14 @@ test('ConnectionFSM allows valid lifecycle and rejects invalid jump', () => {
   assert.equal(logger.getEntries().length, 3);
 });
 
-test('hasValidTurnConfig validates turn: and turns: URLs', () => {
+await test('hasValidTurnConfig validates turn: and turns: URLs', () => {
   assert.equal(hasValidTurnConfig({ turnUrl: '' }), false);
   assert.equal(hasValidTurnConfig({ turnUrl: 'stun:stun.l.google.com:19302' }), false);
   assert.equal(hasValidTurnConfig({ turnUrl: 'turn:relay.example.com:3478' }), true);
   assert.equal(hasValidTurnConfig({ turnUrl: 'turns:relay.example.com:5349?transport=tcp' }), true);
 });
 
-test('formatBytes and formatSpeed produce readable units', () => {
+await test('formatBytes and formatSpeed produce readable units', () => {
   assert.equal(formatBytes(0), '0 B');
   assert.equal(formatBytes(512), '512 B');
   assert.equal(formatBytes(1024), '1.0 KB');
@@ -101,6 +156,113 @@ test('formatBytes and formatSpeed produce readable units', () => {
   assert.equal(formatSpeed(0), '0 KB/s');
   assert.equal(formatSpeed(512 * 1024), '512 KB/s');
   assert.equal(formatSpeed(2.5 * 1024 * 1024), '2.50 MB/s');
+});
+
+await test('ConnectionManager preserves active P2P/Mirroring on signaling drop and recovers on open', async () => {
+  const prevPeer = globalThis.Peer;
+  let lastPeer = null;
+  globalThis.Peer = class extends MockPeer {
+    constructor(id) {
+      super(id);
+      lastPeer = this;
+    }
+  };
+
+  try {
+    const logger = new DiagnosticLogger(50);
+    const fsm = new ConnectionFSM(logger);
+    const events = [];
+    const cm = new ConnectionManager({
+      fsm,
+      logger,
+      settings: loadSettings(),
+      retryDelaysMs: [15, 25, 35],
+      onEvent: (type, payload) => events.push({ type, payload })
+    });
+
+    cm.startHost('A7K9M2');
+    lastPeer.emit('open', 'airdeck-room-A7K9M2');
+    assert.equal(fsm.getState(), ConnectionState.HOST_WAITING);
+
+    // Simulate incoming P2P DataChannel connected
+    const conn = new MockDataConn('airdeck-guest-123');
+    lastPeer.emit('connection', conn);
+    conn.open = true;
+    conn.emit('open');
+    assert.equal(fsm.getState(), ConnectionState.CONNECTED);
+
+    // Simulate iOS background disconnect + transient network error
+    lastPeer.disconnected = true;
+    lastPeer.emit('disconnected');
+    lastPeer.emit('error', { type: 'network', message: 'WebSocket closed in background' });
+
+    // Must NOT enter ERROR or reset room while P2P is active
+    assert.equal(fsm.getState(), ConnectionState.CONNECTED);
+    assert.equal(cm.getRoomCode(), 'A7K9M2');
+    assert.equal(events.some((e) => e.type === 'signaling-status' && e.payload.status === 'reconnecting'), true);
+
+    // Simulate returning to foreground (visibilitychange / pageshow)
+    const resumed = cm.handleAppResume('visibilitychange');
+    assert.equal(resumed, true);
+    assert.ok(lastPeer.reconnectCalls >= 1);
+
+    // Simulate signaling reconnect success
+    lastPeer.disconnected = false;
+    lastPeer.emit('open', 'airdeck-room-A7K9M2');
+    assert.equal(fsm.getState(), ConnectionState.CONNECTED);
+    assert.equal(cm.getRoomCode(), 'A7K9M2');
+    assert.equal(events.at(-1).type === 'connected' || events.some((e) => e.type === 'signaling-status' && e.payload.status === 'connected'), true);
+
+    cm.destroy();
+  } finally {
+    globalThis.Peer = prevPeer;
+  }
+});
+
+await test('ConnectionManager retries signaling with backoff and only errors after all retries fail when idle', async () => {
+  const prevPeer = globalThis.Peer;
+  let lastPeer = null;
+  globalThis.Peer = class extends MockPeer {
+    constructor(id) {
+      super(id);
+      lastPeer = this;
+    }
+    reconnect() {
+      super.reconnect();
+      // Immediately fail again to exercise retry budget
+      this.emit('error', { type: 'socket-closed', message: 'Still offline' });
+    }
+  };
+
+  try {
+    const logger = new DiagnosticLogger(50);
+    const fsm = new ConnectionFSM(logger);
+    const cm = new ConnectionManager({
+      fsm,
+      logger,
+      settings: loadSettings(),
+      retryDelaysMs: [10, 15, 20]
+    });
+
+    cm.startHost('B8M3P4');
+    lastPeer.emit('open', 'airdeck-room-B8M3P4');
+    assert.equal(fsm.getState(), ConnectionState.HOST_WAITING);
+
+    lastPeer.disconnected = true;
+    lastPeer.emit('disconnected');
+
+    // Immediately after first drop, must NOT be in ERROR yet
+    assert.notEqual(fsm.getState(), ConnectionState.ERROR);
+
+    // Wait for all 3 fast backoff retries to exhaust
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(lastPeer.reconnectCalls, 3);
+    assert.equal(fsm.getState(), ConnectionState.ERROR);
+
+    cm.destroy();
+  } finally {
+    globalThis.Peer = prevPeer;
+  }
 });
 
 console.log(`All ${passed} unit tests passed.`);

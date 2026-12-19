@@ -40,6 +40,9 @@ export class AirDeckUI {
       insecureBanner: document.getElementById('insecure-banner'),
 
       errorCard: document.getElementById('error-card'),
+      signalingBanner: document.getElementById('signaling-banner'),
+      signalingSpinner: document.getElementById('signaling-spinner'),
+      signalingNoticeText: document.getElementById('signaling-notice-text'),
       errorTitle: document.getElementById('error-title'),
       errorDetail: document.getElementById('error-detail'),
       errorHint: document.getElementById('error-hint'),
@@ -579,6 +582,17 @@ export class AirDeckUI {
 
   hideError() {
     this.el.errorCard.classList.add('hidden');
+  }
+
+  renderSignalingStatus({ status, message }) {
+    const show = status === 'reconnecting' || status === 'degraded';
+    this.el.signalingBanner.classList.toggle('hidden', !show);
+    if (show) {
+      this.el.signalingSpinner.classList.toggle('hidden', status !== 'reconnecting');
+      this.el.signalingNoticeText.textContent = message || 'Riconnessione al signaling in corso...';
+    } else if (status === 'connected') {
+      this.hideError();
+    }
   }
 
   renderDiagnostics(diag) {

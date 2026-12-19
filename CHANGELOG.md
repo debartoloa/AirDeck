@@ -3,6 +3,14 @@
 Tutte le modifiche rilevanti a **AirDeck** sono documentate in questo file.
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
+## [0.1.1] - 2026-12-19
+
+### Fixed
+- **Riconnessione automatica signaling su iOS/iPadOS dopo background:** aggiunti listener `visibilitychange` e `pageshow` in `ConnectionManager` che eseguono automaticamente `peer.reconnect()` al rientro in primo piano senza mostrare immediatamente il banner bloccante di errore.
+- **Auto-retry con backoff esponenziale:** su `peer.on('disconnected')` ed errori temporanei di rete/WebSocket il client esegue fino a 4 tentativi automatici (`1s`, `2s`, `4s`, `8s`) con indicatore non bloccante `"Riconnessione al signaling in corso..."`, rimandando i tentativi mentre la scheda è sospesa in background e mostrando il banner di errore con `"Riprova"` solo se tutti i tentativi falliscono.
+- **Disaccoppiamento P2P / Screen Mirroring dal signaling:** se `DataChannel` o `MediaConnection` sono già attivi, una caduta temporanea del server di signaling non resetta la stanza, non chiude lo stream e non interrompe l'interfaccia attiva.
+- **Ripristino stato UI su `peer.on('open')`:** al rientro del signaling dopo riconnessione, la UI ripristina lo stato `"Connesso"` mantenendo lo stesso ID stanza ed evitando connessioni duplicate.
+
 ## [0.1.0] - 2026-12-19
 
 ### Added
