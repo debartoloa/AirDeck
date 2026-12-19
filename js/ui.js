@@ -407,8 +407,8 @@ export class AirDeckUI {
       this._updateMuteButton();
     });
 
-    this.el.btnPipKeepAlive.addEventListener('click', async () => {
-      const res = await this.screenManager.togglePipKeepAlive();
+    this.el.btnPipKeepAlive.addEventListener('click', () => {
+      const res = this.screenManager.togglePipKeepAlive();
       if (!res.ok && res.error) {
         this._showInlineFeedback(this.el.pipKeepAliveFeedback, res.error, true);
       } else if (res.active) {

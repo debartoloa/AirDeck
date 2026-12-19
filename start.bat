@@ -5,7 +5,7 @@ set "URL=http://localhost:%PORT%/"
 
 echo.
 echo ==========================================
-echo   AirDeck v0.4.0 - Server Locale (Windows)
+echo   AirDeck v0.4.1 - Server Locale (Windows)
 echo ==========================================
 echo.
 echo Directory: %~dp0

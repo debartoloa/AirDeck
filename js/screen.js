@@ -167,7 +167,67 @@ export class PipKeepAlive {
     this.ctx.fillText('Keep-Alive background attivo', width / 2, 152);
   }
 
-  async start() {
+  _handlePiPError(err) {
+    const detail = err?.message || err?.name || String(err || 'errore sconosciuto');
+    const userMsg = `Impossibile attivare il Picture-in-Picture su questo browser (${detail}).`;
+    this.lastError = userMsg;
+    this.active = false;
+    if (this.logger) {
+      this.logger.error('PiP', 'Errore avvio PiP Keep-Alive', detail);
+    }
+    this._emit();
+  }
+
+  /**
+   * Pre-initializes the 320x180 canvas draw loop and hidden `<video muted playsinline>`
+   * as soon as screen mirroring becomes active, so the video is already playing before user tap.
+   */
+  prepare() {
+    if (!this.isSupported()) return false;
+    try {
+      this._ensureElements();
+      if (!this.startedAt) {
+        this.startedAt = Date.now();
+      }
+      this._drawFrame();
+
+      if (!this.drawTimer) {
+        this.drawTimer = setInterval(() => this._drawFrame(), 1000);
+      }
+
+      if (!this.stream) {
+        this.stream = this.canvas.captureStream(15);
+      }
+      if (this.videoEl.srcObject !== this.stream) {
+        this.videoEl.srcObject = this.stream;
+      }
+
+      const playPromise = this.videoEl.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch((err) => {
+          if (this.logger) {
+            this.logger.warn('PiP', 'Pre-riproduzione video PiP non riuscita', err?.message || String(err));
+          }
+        });
+      }
+      if (this.logger) {
+        this.logger.info('PiP', 'Canvas e video PiP Keep-Alive pre-inizializzati');
+      }
+      return true;
+    } catch (err) {
+      if (this.logger) {
+        this.logger.warn('PiP', 'Errore pre-inizializzazione PiP Keep-Alive', err?.message || String(err));
+      }
+      return false;
+    }
+  }
+
+  /**
+   * SYNCHRONOUS entry into Picture-in-Picture inside the user click handler.
+   * Must NOT use async/await before calling webkitSetPresentationMode / requestPictureInPicture,
+   * otherwise iOS WebKit invalidates the user activation token.
+   */
+  start() {
     this.lastError = null;
     if (this.active) return { ok: true };
 
@@ -181,55 +241,52 @@ export class PipKeepAlive {
       return { ok: false, error: msg };
     }
 
+    if (!this.videoEl || !this.stream) {
+      this.prepare();
+    }
+
+    const pipVideo = this.videoEl;
+    if (!pipVideo) {
+      const msg = 'Elemento video PiP non pronto. Riprova tra un istante.';
+      this.lastError = msg;
+      this._emit();
+      return { ok: false, error: msg };
+    }
+
     try {
-      this._ensureElements();
-      this.startedAt = Date.now();
-      this._drawFrame();
-
-      if (this.drawTimer) {
-        clearInterval(this.drawTimer);
-      }
-      this.drawTimer = setInterval(() => this._drawFrame(), 1000);
-
-      if (this.stream) {
-        this.stream.getTracks().forEach((t) => {
-          try { t.stop(); } catch { /* ignore */ }
-        });
+      if (typeof pipVideo.webkitSetPresentationMode === 'function') {
+        pipVideo.webkitSetPresentationMode('picture-in-picture');
+        this.active = true;
+        if (this.logger) {
+          this.logger.info('PiP', 'Modalità PiP Keep-Alive avviata (WebKit sincrono)');
+        }
+        this._emit();
+        return { ok: true };
       }
 
-      this.stream = this.canvas.captureStream(15);
-      this.videoEl.srcObject = this.stream;
-      await this.videoEl.play();
-
-      if (document.pictureInPictureEnabled && typeof this.videoEl.requestPictureInPicture === 'function') {
-        await this.videoEl.requestPictureInPicture();
-      } else if (
-        typeof this.videoEl.webkitSupportsPresentationMode === 'function'
-        && this.videoEl.webkitSupportsPresentationMode('picture-in-picture')
-        && typeof this.videoEl.webkitSetPresentationMode === 'function'
-      ) {
-        this.videoEl.webkitSetPresentationMode('picture-in-picture');
-      } else {
-        throw new Error('Modalità Picture-in-Picture non disponibile per questo elemento video.');
+      if (typeof pipVideo.requestPictureInPicture === 'function') {
+        const promise = pipVideo.requestPictureInPicture();
+        if (promise && typeof promise.then === 'function') {
+          promise
+            .then(() => {
+              this.active = true;
+              if (this.logger) {
+                this.logger.info('PiP', 'Modalità PiP Keep-Alive avviata (standard sincrono)');
+              }
+              this._emit();
+            })
+            .catch((err) => this._handlePiPError(err));
+        } else {
+          this.active = true;
+          this._emit();
+        }
+        return { ok: true, pending: true };
       }
 
-      this.active = true;
-      if (this.logger) {
-        this.logger.info('PiP', 'Modalità PiP Keep-Alive avviata (canvas 320x180 @ 15fps)');
-      }
-      this._emit();
-      return { ok: true };
+      throw new Error('Modalità Picture-in-Picture non disponibile per questo elemento video.');
     } catch (err) {
-      const detail = err?.message || err?.name || String(err || 'errore sconosciuto');
-      const userMsg = `Impossibile attivare il Picture-in-Picture su questo browser (${detail}).`;
-      this.lastError = userMsg;
-      if (this.logger) {
-        this.logger.error('PiP', 'Errore avvio PiP Keep-Alive', detail);
-      }
-      this._cleanupStreamAndTimer();
-      this.active = false;
-      this._emit();
-      return { ok: false, error: userMsg };
+      this._handlePiPError(err);
+      return { ok: false, error: this.lastError };
     }
   }
 
@@ -382,15 +439,18 @@ export class ScreenManager {
     this.onStateChange(this.getSnapshot());
   }
 
-  async togglePipKeepAlive() {
+  /**
+   * Synchronous toggle to preserve iOS WebKit user activation token.
+   */
+  togglePipKeepAlive() {
     if (this.pipKeepAlive.isActive()) {
-      await this.pipKeepAlive.stop('disattivato dall’utente');
+      this.pipKeepAlive.stop('disattivato dall’utente');
       return { ok: true, active: false };
     }
     if (this.state !== 'sharing') {
       return { ok: false, error: 'Avvia prima la condivisione schermo per attivare il PiP Keep-Alive.' };
     }
-    const res = await this.pipKeepAlive.start();
+    const res = this.pipKeepAlive.start();
     return { ...res, active: this.pipKeepAlive.isActive() };
   }
 
@@ -655,6 +715,7 @@ export class ScreenManager {
 
     this.activeCall = call;
     this.state = 'sharing';
+    this.pipKeepAlive.prepare();
     this._attachOutgoingCallListeners(call);
     this._emit();
   }

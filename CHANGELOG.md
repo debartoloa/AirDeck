@@ -3,6 +3,13 @@
 Tutte le modifiche rilevanti a **AirDeck** sono documentate in questo file.
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
+## [0.4.1] - 2026-12-19
+
+### Fixed
+- **PiP Keep-Alive su iOS (`The request is not triggered by a user activation`):**
+  - Pre-inizializzazione automatica di `<canvas>` 320x180, `canvas.captureStream(15)` e `<video muted playsinline>` (`video.play()`) appena lo screen mirroring passa allo stato attivo (`sharing`), così il video è già pronto prima del tap dell'utente.
+  - Rimosso `async`/`await` dall'handler di click del pulsante **"Mantieni attivo in background (PiP)"**: chiamata **sincrona** immediata a `webkitSetPresentationMode('picture-in-picture')` (WebKit/iOS) o `requestPictureInPicture().catch(...)` per preservare il *user gesture token*.
+
 ## [0.4.0] - 2026-12-19
 
 ### Added

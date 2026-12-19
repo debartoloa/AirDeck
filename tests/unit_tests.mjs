@@ -82,8 +82,8 @@ class MockPeer extends MockEmitter {
 
 console.log('Running AirDeck unit tests...');
 
-await test('APP_VERSION is valid pre-release v0.4.0', () => {
-  assert.equal(APP_VERSION, '0.4.0');
+await test('APP_VERSION is valid pre-release v0.4.1', () => {
+  assert.equal(APP_VERSION, '0.4.1');
   assert.equal(MEDIA_ICE_GRACE_MS, 3000);
   assert.deepEqual(Array.from(SIGNALING_RETRY_DELAYS_MS), [1000, 2000, 4000, 8000]);
 });
@@ -461,7 +461,7 @@ await test('formatElapsedTimer formats seconds as MM:SS for PiP Keep-Alive canva
   assert.equal(formatElapsedTimer(-5), '00:00');
 });
 
-await test('ScreenManager togglePipKeepAlive rejects when not sharing and stops PiP on stopSharing', async () => {
+await test('ScreenManager togglePipKeepAlive is synchronous and stops PiP on stopSharing', () => {
   const logger = new DiagnosticLogger(50);
   const fakeCm = {
     isConnected: () => true,
@@ -470,16 +470,31 @@ await test('ScreenManager togglePipKeepAlive rejects when not sharing and stops 
   };
   const sm = new ScreenManager({ connectionManager: fakeCm, logger });
 
-  const notSharing = await sm.togglePipKeepAlive();
+  const notSharing = sm.togglePipKeepAlive();
+  assert.equal(notSharing instanceof Promise, false);
   assert.equal(notSharing.ok, false);
 
+  let modeSet = null;
+  sm.pipKeepAlive.isSupported = () => true;
+  sm.pipKeepAlive.videoEl = {
+    webkitSetPresentationMode: (mode) => { modeSet = mode; },
+    pause: () => {},
+    srcObject: {}
+  };
+  sm.pipKeepAlive.stream = { getTracks: () => [] };
+  sm.state = 'sharing';
+
+  const started = sm.togglePipKeepAlive();
+  assert.equal(started instanceof Promise, false);
+  assert.equal(started.ok, true);
+  assert.equal(modeSet, 'picture-in-picture');
+  assert.equal(sm.getSnapshot().pipKeepAliveActive, true);
+
   let stopReason = null;
-  sm.pipKeepAlive.active = true;
-  sm.pipKeepAlive.stop = async (reason) => {
+  sm.pipKeepAlive.stop = (reason) => {
     stopReason = reason;
     sm.pipKeepAlive.active = false;
   };
-  sm.state = 'sharing';
   sm.stopSharing(true);
   assert.equal(stopReason, 'stop condivisione');
   assert.equal(sm.getSnapshot().pipKeepAliveActive, false);
