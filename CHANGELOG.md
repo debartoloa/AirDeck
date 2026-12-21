@@ -3,6 +3,16 @@
 Tutte le modifiche rilevanti a **AirDeck** sono documentate in questo file.
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
+## [0.5.0] - 2026-12-21
+
+### Added
+- **Modalità 100% Offline Diretta (Hotspot senza Internet):**
+  - Nuovo modulo [`js/offlinePeer.js`](./js/offlinePeer.js) basato su `RTCPeerConnection({ iceServers: [] })` nativo senza STUN/TURN né server di signaling esterni (solo candidati `host` locali, attesa `iceGatheringState === 'complete'` con timeout di sicurezza 3s).
+  - Compressione SDP leggera tramite `CompressionStream('gzip')` + Base64url (con fallback automatico a Base64url semplice e validazione `offer` / `answer`).
+  - Flusso guidato a **3 passi** nella scheda **Connetti** (nuova card simmetrica **Offline Diretta** nella griglia 2×2): *Crea Offerta Offline (Host)* → *Genera Risposta (Guest)* → *Incolla Risposta (Host)* con QR Code a correzione errori `L` e pulsanti Copia/Incolla.
+  - Integrazione completa in `ConnectionManager` (`attachOfflinePeer()` / `enterOfflineMode()` / `exitOfflineMode()`): il `RTCDataChannel` offline pilota direttamente `TransferManager` e gli appunti condivisi.
+- **Precache offline completo nel Service Worker (`airdeck-v0.5.0`):** incluso `js/offlinePeer.js?v=0.5.0` e precache best-effort delle librerie CDN (`peerjs`, `qrcode-generator`) tramite `Promise.allSettled`.
+
 ## [0.4.2] - 2026-12-19
 
 ### Changed

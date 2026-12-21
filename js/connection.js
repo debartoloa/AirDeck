@@ -104,6 +104,8 @@ export class ConnectionManager {
     this.peer = null;
     this.dataConn = null;
     this.mediaCall = null;
+    this.offlinePeer = null;
+    this.offlineModeActive = false;
     this.roomCode = '';
     this.role = 'host'; // 'host' | 'guest'
     this.activeTransportPolicy = 'all'; // 'all' | 'relay'
@@ -178,20 +180,30 @@ export class ConnectionManager {
   }
 
   getDataChannel() {
+    if (this.offlinePeer) {
+      return this.offlinePeer.getDataChannel();
+    }
     return this.dataConn && this.dataConn.dataChannel ? this.dataConn.dataChannel : null;
   }
 
   getRemotePeerId() {
+    if (this.offlinePeer) return null;
     const id = this.dataConn?.peer;
     return typeof id === 'string' && id.trim().length > 0 ? id.trim() : null;
   }
 
   isSignalingConnected() {
+    if (this.offlineModeActive) return false;
     return Boolean(this.peer && !this.peer.destroyed && !this.peer.disconnected);
   }
 
   isConnected() {
+    if (this.offlinePeer && this.offlinePeer.isConnected()) return true;
     return Boolean(this.dataConn && this.dataConn.open);
+  }
+
+  isOfflineMode() {
+    return this.offlineModeActive;
   }
 
   /**
@@ -332,6 +344,14 @@ export class ConnectionManager {
         // Ignore destroy errors
       }
       this.peer = null;
+    }
+    if (this.offlinePeer) {
+      try {
+        this.offlinePeer.close();
+      } catch {
+        // Ignore close errors
+      }
+      this.offlinePeer = null;
     }
     this.remotePeerInfo = null;
     this.diagnostics.iceConnectionState = 'closed';
@@ -908,8 +928,11 @@ export class ConnectionManager {
   _startStatsPolling(token) {
     this._stopStatsPolling();
     const poll = async () => {
-      if (token !== this.sessionToken || !this.dataConn?.peerConnection) return;
-      const pc = this.dataConn.peerConnection;
+      if (token !== this.sessionToken) return;
+      const pc = this.offlinePeer
+        ? this.offlinePeer.getPeerConnection()
+        : this.dataConn?.peerConnection;
+      if (!pc) return;
       try {
         const stats = await pc.getStats();
         let activePair = null;
@@ -979,6 +1002,9 @@ export class ConnectionManager {
 
   sendControl(obj) {
     if (!this.isConnected()) return false;
+    if (this.offlinePeer && this.offlinePeer.isConnected()) {
+      return this.offlinePeer.sendControl(obj);
+    }
     try {
       this.dataConn.send(JSON.stringify(obj));
       return true;
@@ -990,8 +1016,117 @@ export class ConnectionManager {
 
   sendBinary(buffer) {
     if (!this.isConnected()) return false;
+    if (this.offlinePeer && this.offlinePeer.isConnected()) {
+      return this.offlinePeer.sendBinary(buffer);
+    }
     this.dataConn.send(buffer);
     return true;
+  }
+
+  /**
+   * Switches ConnectionManager into 100% offline hotspot mode (no PeerJS / no Internet).
+   */
+  enterOfflineMode() {
+    this.sessionToken += 1;
+    this._teardownPeer();
+    this.offlineModeActive = true;
+    this.roomCode = 'OFFLIN';
+    this.lastError = null;
+    this.diagnostics.signalingServer = 'Nessuno (Offline QR / SDP)';
+    this.diagnostics.activePolicy = 'offline';
+    this.diagnostics.transportKind = 'Offline Locale';
+    this._emit('diagnostics', this.getDiagnostics());
+    this.logger.info('Offline', 'Modalità Offline Diretta attiva (nessun server di signaling esterno)');
+    this.fsm.transitionTo(ConnectionState.HOST_WAITING, {
+      roomCode: this.roomCode,
+      role: 'host',
+      offline: true,
+      message: 'Modalità Offline Diretta: genera un’Offerta o incolla quella dell’altro dispositivo.'
+    });
+  }
+
+  /**
+   * Attaches a native OfflinePeer instance so its RTCDataChannel drives TransferManager identically.
+   */
+  attachOfflinePeer(offlinePeer) {
+    if (!offlinePeer) return;
+    if (this.offlinePeer && this.offlinePeer !== offlinePeer) {
+      try {
+        this.offlinePeer.close();
+      } catch {
+        // Ignore
+      }
+    }
+    const token = ++this.sessionToken;
+    this.offlineModeActive = true;
+    this.offlinePeer = offlinePeer;
+    this.role = offlinePeer.role || 'host';
+    this.diagnostics.signalingServer = 'Nessuno (Offline QR / SDP)';
+    this.diagnostics.activePolicy = 'offline';
+
+    offlinePeer.onOpen = () => {
+      if (token !== this.sessionToken) return;
+      const profile = detectDeviceProfile();
+      this.remotePeerInfo = {
+        deviceName: 'Dispositivo Locale (Offline)',
+        platform: 'LAN / Hotspot',
+        supportsScreenShare: false
+      };
+      this.diagnostics.transportKind = 'P2P Offline (LAN)';
+      this.fsm.transitionTo(ConnectionState.CONNECTED, {
+        roomCode: 'OFFLINE',
+        remote: this.remotePeerInfo,
+        policy: 'offline',
+        offline: true
+      });
+      this.sendControl({
+        type: 'hello',
+        deviceName: this.settings.deviceName || profile.name,
+        platform: profile.platform,
+        supportsScreenShare: false,
+        version: APP_VERSION
+      });
+      this._startStatsPolling(token);
+      this._emit('connected', { remote: this.remotePeerInfo, roomCode: 'OFFLINE', offline: true });
+    };
+
+    offlinePeer.onData = (data) => {
+      if (token !== this.sessionToken) return;
+      this._handleIncomingData(data);
+    };
+
+    offlinePeer.onClose = () => {
+      if (token !== this.sessionToken) return;
+      this._stopStatsPolling();
+      this.remotePeerInfo = null;
+      this.diagnostics.transportKind = 'Offline Locale';
+      this._emit('disconnected', { roomCode: 'OFFLINE', role: this.role, offline: true });
+      this.fsm.transitionTo(ConnectionState.HOST_WAITING, {
+        roomCode: 'OFFLINE',
+        role: this.role,
+        offline: true,
+        message: 'Connessione offline chiusa. Puoi avviare un nuovo scambio Offer/Answer.'
+      });
+    };
+
+    offlinePeer.onError = (err) => {
+      if (token !== this.sessionToken) return;
+      this._setError({
+        code: 'OFFLINE_ERROR',
+        title: 'Errore connessione offline',
+        detail: err?.message || 'Impossibile completare la connessione P2P locale.',
+        hint: 'Verifica che entrambi i dispositivi siano sullo stesso Wi-Fi o Hotspot e ripeti lo scambio Offer/Answer.'
+      });
+    };
+  }
+
+  exitOfflineMode() {
+    if (!this.offlineModeActive && !this.offlinePeer) return;
+    this.offlineModeActive = false;
+    this.sessionToken += 1;
+    this._teardownPeer();
+    this.diagnostics.signalingServer = this._describeSignaling();
+    this.startHost(generateRoomCode());
   }
 
   callPeer(stream, metadata = { kind: 'screen' }) {
@@ -1022,6 +1157,10 @@ export class ConnectionManager {
   }
 
   retry() {
+    if (this.settings.connectionMode === 'offline' || this.offlineModeActive) {
+      this.enterOfflineMode();
+      return;
+    }
     if (this.role === 'guest' && this.roomCode) {
       this.joinRoom(this.roomCode);
     } else {
@@ -1030,17 +1169,30 @@ export class ConnectionManager {
   }
 
   newRoom() {
+    if (this.settings.connectionMode === 'offline' || this.offlineModeActive) {
+      this.enterOfflineMode();
+      return;
+    }
     this.startHost(generateRoomCode());
   }
 
   disconnect() {
     this.sessionToken += 1;
     this._teardownPeer();
+    if (this.settings.connectionMode === 'offline' || this.offlineModeActive) {
+      this.enterOfflineMode();
+      return;
+    }
     this.startHost(generateRoomCode());
   }
 
   reinitializeWithSettings(newSettings) {
     this.settings = newSettings;
+    if (newSettings.connectionMode === 'offline') {
+      this.enterOfflineMode();
+      return;
+    }
+    this.offlineModeActive = false;
     this.diagnostics.signalingServer = this._describeSignaling();
     this.logger.info('Settings', 'Applicazione nuove impostazioni di connessione...');
     this.retry();

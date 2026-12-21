@@ -1,4 +1,4 @@
-# AirDeck (`v0.4.2`)
+# AirDeck (`v0.5.0`)
 
 **AirDeck** è una **Progressive Web App (PWA)** multipiattaforma (Android, iOS, Windows, macOS, Linux, ChromeOS) progettata per il **trasferimento file bidirezionale**, gli **appunti condivisi** e lo **screen mirroring** tra dispositivi tramite **WebRTC**.
 
@@ -15,6 +15,7 @@ Zero build step, zero framework pesanti: puro HTML5, CSS3 e Vanilla ES6+ Modules
   - **Auto (P2P → Relay):** preferisce WebRTC P2P diretto; se la connessione fallisce o va in timeout e hai configurato un server TURN, attiva automaticamente il fallback su Cloud Relay. Include riconnessione automatica al signaling con backoff (1s → 2s → 4s → 8s) e ripristino trasparente al ritorno dal background su iOS/iPadOS senza interrompere trasferimenti o screen mirroring attivi.
   - **Diretta / Locale:** WebRTC P2P ad alta velocità sulla stessa Wi-Fi o via STUN.
   - **Cloud Relay (TURN):** instradamento forzato tramite server TURN personalizzabile per reti diverse o NAT restrittivi.
+  - **Offline Diretta (Hotspot senza Internet):** connessione WebRTC nativa (`new RTCPeerConnection({ iceServers: [] })`) senza alcun server di signaling né STUN/TURN esterni. Flusso guidato a 3 passi con compressione SDP (`CompressionStream('gzip')` + Base64url con fallback Base64), QR Code **Offer/Answer** e piena integrazione con il `TransferManager`.
   - Supporto per server di signaling **PeerServer** personalizzato (`ws://` / `wss://`).
 - **Trasferimento File Bidirezionale:**
   - `RTCDataChannel` affidabile e ordinato con **chunking configurabile (16 / 32 / 64 KB)** e **backpressure** (`bufferedAmount` + `bufferedAmountLowThreshold`).
@@ -49,7 +50,8 @@ AirDeck/
 │   ├── storage.js              # Persistenza localStorage con fallback in memoria
 │   ├── fsm.js                  # ConnectionFSM & DiagnosticLogger
 │   ├── wakeLock.js             # Screen Wake Lock con riattivazione automatica
-│   ├── connection.js           # ConnectionManager (ibrido P2P / TURN Relay)
+│   ├── offlinePeer.js          # OfflinePeer (RTCPeerConnection iceServers:[] + gzip SDP)
+│   ├── connection.js           # ConnectionManager (ibrido P2P / TURN Relay / Offline)
 │   ├── transfer.js             # TransferManager (chunking, backpressure, clipboard)
 │   ├── screen.js               # ScreenManager (mirroring, takeover, Fullscreen/PiP)
 │   └── ui.js                   # Controller DOM, QR SVG e pannello diagnostico
@@ -99,7 +101,7 @@ chmod +x tests/run_all.sh
 ./tests/run_all.sh
 ```
 
-Verifica integrità file PWA, validità JSON/manifest, allineamento versione `0.4.2`, sintassi JS (`node --check`), unit test ES modules (`node tests/unit_tests.mjs`), raggiungibilità CDN e servibilità HTTP locale.
+Verifica integrità file PWA, validità JSON/manifest, allineamento versione `0.5.0`, sintassi JS (`node --check`), unit test ES modules (`node tests/unit_tests.mjs`), raggiungibilità CDN e servibilità HTTP locale.
 
 ---
 

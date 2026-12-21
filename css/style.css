@@ -1012,6 +1012,90 @@ html, body {
   right: 0;
 }
 
+/* Offline Direct (Hotspot / QR / Manual SDP) */
+.offline-intro {
+  margin: 0 0 14px;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+.offline-steps-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+
+@media (max-width: 720px) {
+  .offline-steps-grid {
+    grid-template-columns: 1fr;
+  }
+  .offline-steps-grid .span-2 {
+    grid-column: auto;
+  }
+}
+
+.offline-step-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.offline-step-box h3 {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.step-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--primary-dark);
+  background: var(--primary-soft);
+  border: 1px solid var(--primary-border);
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.offline-output {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.qr-box-lg {
+  width: 224px;
+  height: 224px;
+  max-width: 100%;
+}
+
+.sdp-textarea {
+  font-size: 13px;
+  min-height: 68px;
+  word-break: break-all;
+}
+
+.offline-answer-row {
+  align-items: stretch;
+}
+
+@media (max-width: 520px) {
+  .offline-answer-row {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Technical Panel */
 .diag-grid {
   display: grid;

@@ -17,6 +17,7 @@ import {
 } from '../js/config.js';
 import { ConnectionManager } from '../js/connection.js';
 import { ConnectionFSM, ConnectionState, DiagnosticLogger } from '../js/fsm.js';
+import { decodeOfflineSdp, encodeOfflineSdp, waitForIceGatheringComplete } from '../js/offlinePeer.js';
 import { ScreenManager, combineMediaStreams, formatElapsedTimer } from '../js/screen.js';
 import { hasValidTurnConfig, loadSettings } from '../js/storage.js';
 import { decodeChunkPacket, encodeChunkPacket } from '../js/transfer.js';
@@ -82,8 +83,8 @@ class MockPeer extends MockEmitter {
 
 console.log('Running AirDeck unit tests...');
 
-await test('APP_VERSION is valid pre-release v0.4.2', () => {
-  assert.equal(APP_VERSION, '0.4.2');
+await test('APP_VERSION is valid pre-release v0.5.0', () => {
+  assert.equal(APP_VERSION, '0.5.0');
   assert.equal(MEDIA_ICE_GRACE_MS, 3000);
   assert.deepEqual(Array.from(SIGNALING_RETRY_DELAYS_MS), [1000, 2000, 4000, 8000]);
 });
@@ -499,6 +500,72 @@ await test('ScreenManager togglePipKeepAlive is synchronous and stops PiP on sto
   assert.equal(stopReason, 'stop condivisione');
   assert.equal(sm.getSnapshot().pipKeepAliveActive, false);
   sm.destroy();
+});
+
+await test('encodeOfflineSdp / decodeOfflineSdp round-trip with gzip compression and type validation', async () => {
+  const sampleSdp = {
+    type: 'offer',
+    sdp: 'v=0\r\no=- 123456 2 IN IP4 127.0.0.1\r\ns=-\r\na=candidate:1 1 udp 2122260223 192.168.43.10 54321 typ host\r\n'.repeat(4)
+  };
+  const code = await encodeOfflineSdp(sampleSdp);
+  assert.equal(code.startsWith('z1.') || code.startsWith('p1.'), true);
+
+  const decoded = await decodeOfflineSdp(code, 'offer');
+  assert.equal(decoded.type, 'offer');
+  assert.equal(decoded.sdp, sampleSdp.sdp);
+
+  // Reject wrong type (expecting answer when given offer)
+  await assert.rejects(() => decodeOfflineSdp(code, 'answer'));
+  // Reject corrupted input
+  await assert.rejects(() => decodeOfflineSdp('not-valid-sdp!!!', 'offer'));
+});
+
+await test('waitForIceGatheringComplete resolves immediately when complete or on timeout', async () => {
+  await waitForIceGatheringComplete({ iceGatheringState: 'complete' }, 100);
+
+  const start = Date.now();
+  await waitForIceGatheringComplete({
+    iceGatheringState: 'gathering',
+    addEventListener: () => {},
+    removeEventListener: () => {}
+  }, 40);
+  assert.ok(Date.now() - start >= 30);
+});
+
+await test('ConnectionManager integrates OfflinePeer RTCDataChannel seamlessly', () => {
+  const logger = new DiagnosticLogger(50);
+  const fsm = new ConnectionFSM(logger);
+  const sentControl = [];
+  const sentBinary = [];
+  const fakeDc = { readyState: 'open', bufferedAmount: 0 };
+  const fakeOfflinePeer = {
+    role: 'host',
+    getDataChannel: () => fakeDc,
+    getPeerConnection: () => null,
+    isConnected: () => true,
+    sendControl: (obj) => { sentControl.push(obj); return true; },
+    sendBinary: (buf) => { sentBinary.push(buf); return true; },
+    close: () => {}
+  };
+
+  const cm = new ConnectionManager({ fsm, logger, settings: loadSettings() });
+  cm.enterOfflineMode();
+  assert.equal(cm.isOfflineMode(), true);
+  assert.equal(fsm.getState(), ConnectionState.HOST_WAITING);
+
+  cm.attachOfflinePeer(fakeOfflinePeer);
+  fakeOfflinePeer.onOpen(fakeDc);
+
+  assert.equal(cm.isConnected(), true);
+  assert.equal(fsm.getState(), ConnectionState.CONNECTED);
+  assert.equal(cm.getDataChannel(), fakeDc);
+
+  assert.equal(cm.sendControl({ type: 'clipboard', text: 'ciao' }), true);
+  assert.equal(cm.sendBinary(new ArrayBuffer(8)), true);
+  assert.equal(sentControl.length, 2); // hello + clipboard
+  assert.equal(sentBinary.length, 1);
+
+  cm.destroy();
 });
 
 console.log(`All ${passed} unit tests passed.`);

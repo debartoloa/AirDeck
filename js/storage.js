@@ -11,7 +11,7 @@ function createDefaultSettings() {
   const profile = detectDeviceProfile();
   return {
     deviceName: profile.name,
-    connectionMode: 'auto',      // 'auto' | 'direct' | 'relay'
+    connectionMode: 'auto',      // 'auto' | 'direct' | 'relay' | 'offline'
     signalingMode: 'default',    // 'default' | 'custom'
     signalingHost: '',
     signalingPort: 443,
@@ -31,7 +31,7 @@ function normalizeSettings(raw) {
   const defaults = createDefaultSettings();
   const merged = { ...defaults, ...(raw && typeof raw === 'object' ? raw : {}) };
 
-  if (!['auto', 'direct', 'relay'].includes(merged.connectionMode)) {
+  if (!['auto', 'direct', 'relay', 'offline'].includes(merged.connectionMode)) {
     merged.connectionMode = 'auto';
   }
   if (!['default', 'custom'].includes(merged.signalingMode)) {

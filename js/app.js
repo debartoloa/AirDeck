@@ -128,12 +128,14 @@ function bootstrap() {
     wakeLockManager.request();
   }
 
-  // Auto-join room from ?room=XXXXXX query param, otherwise host a fresh room
+  // Auto-join room from ?room=XXXXXX query param, enter offline mode if saved, or host a fresh room
   const params = new URLSearchParams(window.location.search);
   const urlRoom = normalizeRoomCode(params.get('room') || '');
   if (isValidRoomCode(urlRoom)) {
     logger.info('Pairing', `Codice stanza rilevato da URL: ${urlRoom}`);
     connectionManager.joinRoom(urlRoom);
+  } else if (settings.connectionMode === 'offline') {
+    connectionManager.enterOfflineMode();
   } else {
     connectionManager.startHost();
   }

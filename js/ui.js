@@ -4,11 +4,13 @@
  */
 import { APP_VERSION, buildRoomUrl, detectDeviceProfile, formatBytes, formatSpeed, isNonSafariIOS, normalizeRoomCode } from './config.js';
 import { ConnectionState } from './fsm.js';
+import { OfflinePeer } from './offlinePeer.js';
 
 const MODE_LABELS = {
   auto: 'Auto P2P',
   direct: 'P2P Diretto',
-  relay: 'Cloud Relay'
+  relay: 'Cloud Relay',
+  offline: 'Offline'
 };
 
 const TX_STATUS_LABELS = {
@@ -74,6 +76,25 @@ export class AirDeckUI {
       btnJoinRoom: document.getElementById('btn-join-room'),
       joinErrorMsg: document.getElementById('join-error-msg'),
       modeGrid: document.getElementById('connection-mode-grid'),
+      onlinePairingLayout: document.getElementById('online-pairing-layout'),
+      offlinePairingCard: document.getElementById('offline-pairing-card'),
+      btnOfflineReset: document.getElementById('btn-offline-reset'),
+      btnOfflineBackOnline: document.getElementById('btn-offline-back-online'),
+      offlineStatusMsg: document.getElementById('offline-status-msg'),
+      offlineErrorMsg: document.getElementById('offline-error-msg'),
+      btnOfflineCreateOffer: document.getElementById('btn-offline-create-offer'),
+      offlineOfferOutputWrap: document.getElementById('offline-offer-output-wrap'),
+      offlineOfferQr: document.getElementById('offline-offer-qr'),
+      offlineOfferText: document.getElementById('offline-offer-text'),
+      btnOfflineCopyOffer: document.getElementById('btn-offline-copy-offer'),
+      offlineGuestOfferInput: document.getElementById('offline-guest-offer-input'),
+      btnOfflineCreateAnswer: document.getElementById('btn-offline-create-answer'),
+      offlineAnswerOutputWrap: document.getElementById('offline-answer-output-wrap'),
+      offlineAnswerQr: document.getElementById('offline-answer-qr'),
+      offlineAnswerText: document.getElementById('offline-answer-text'),
+      btnOfflineCopyAnswer: document.getElementById('btn-offline-copy-answer'),
+      offlineHostAnswerInput: document.getElementById('offline-host-answer-input'),
+      btnOfflineAcceptAnswer: document.getElementById('btn-offline-accept-answer'),
 
       filesOfflineNotice: document.getElementById('files-offline-notice'),
       chunkSizePill: document.getElementById('chunk-size-pill'),
@@ -161,6 +182,7 @@ export class AirDeckUI {
     this._initIOSBrowserBanner();
     this._bindNavigation();
     this._bindPairingControls();
+    this._bindOfflineControls();
     this._bindFileControls();
     this._bindScreenControls();
     this._bindSettingsControls();
@@ -306,6 +328,139 @@ export class AirDeckUI {
         this.connectionManager.reinitializeWithSettings(this.settings);
       });
     }
+  }
+
+  _setOfflineFeedback(message, isError = false) {
+    this.el.offlineStatusMsg.classList.toggle('hidden', isError || !message);
+    this.el.offlineErrorMsg.classList.toggle('hidden', !isError || !message);
+    if (isError) {
+      this.el.offlineErrorMsg.textContent = message || '';
+    } else {
+      this.el.offlineStatusMsg.textContent = message || '';
+    }
+  }
+
+  _resetOfflinePanelUI() {
+    this.el.offlineOfferOutputWrap.classList.add('hidden');
+    this.el.offlineOfferQr.textContent = '';
+    this.el.offlineOfferText.value = '';
+    this.el.offlineAnswerOutputWrap.classList.add('hidden');
+    this.el.offlineAnswerQr.textContent = '';
+    this.el.offlineAnswerText.value = '';
+    this.el.offlineGuestOfferInput.value = '';
+    this.el.offlineHostAnswerInput.value = '';
+    this.el.btnOfflineAcceptAnswer.disabled = true;
+    this._setOfflineFeedback('', false);
+  }
+
+  _bindOfflineControls() {
+    this.activeOfflinePeer = null;
+
+    this.el.btnOfflineBackOnline.addEventListener('click', () => {
+      this.settings = this.onSaveSettings({ connectionMode: 'auto' });
+      this.applySettingsToUI(this.settings);
+      this._resetOfflinePanelUI();
+      this.connectionManager.exitOfflineMode();
+    });
+
+    this.el.btnOfflineReset.addEventListener('click', () => {
+      if (this.activeOfflinePeer) {
+        this.activeOfflinePeer.close();
+        this.activeOfflinePeer = null;
+      }
+      this._resetOfflinePanelUI();
+      this.connectionManager.enterOfflineMode();
+    });
+
+    this.el.btnOfflineCreateOffer.addEventListener('click', async () => {
+      this.el.btnOfflineCreateOffer.disabled = true;
+      this._setOfflineFeedback('Raccolta candidati di rete locale (max 3s)...', false);
+      try {
+        const peer = new OfflinePeer({ logger: this.logger });
+        this.activeOfflinePeer = peer;
+        this.connectionManager.attachOfflinePeer(peer);
+        const { code } = await peer.createOffer();
+        this.el.offlineOfferText.value = code;
+        this._renderQrInto(this.el.offlineOfferQr, code, 'L');
+        this.el.offlineOfferOutputWrap.classList.remove('hidden');
+        this.el.btnOfflineAcceptAnswer.disabled = false;
+        this._setOfflineFeedback('Offerta pronta! Falla scansionare o copiala sul Dispositivo B.', false);
+      } catch (err) {
+        this._setOfflineFeedback(err?.message || 'Errore nella creazione dell’Offerta offline.', true);
+      } finally {
+        this.el.btnOfflineCreateOffer.disabled = false;
+      }
+    });
+
+    this.el.btnOfflineCopyOffer.addEventListener('click', async () => {
+      const code = this.el.offlineOfferText.value;
+      if (!code) return;
+      try {
+        await navigator.clipboard.writeText(code);
+        this.el.btnOfflineCopyOffer.textContent = 'Offerta Copiata!';
+        setTimeout(() => { this.el.btnOfflineCopyOffer.textContent = 'Copia Offerta'; }, 1600);
+      } catch {
+        window.prompt('Copia codice Offerta:', code);
+      }
+    });
+
+    this.el.btnOfflineCreateAnswer.addEventListener('click', async () => {
+      const offerCode = this.el.offlineGuestOfferInput.value.trim();
+      if (!offerCode) {
+        this._setOfflineFeedback('Incolla prima il codice Offer del Dispositivo A.', true);
+        return;
+      }
+      this.el.btnOfflineCreateAnswer.disabled = true;
+      this._setOfflineFeedback('Generazione Risposta locale (max 3s)...', false);
+      try {
+        const peer = new OfflinePeer({ logger: this.logger });
+        this.activeOfflinePeer = peer;
+        this.connectionManager.attachOfflinePeer(peer);
+        const { code } = await peer.acceptOfferAndCreateAnswer(offerCode);
+        this.el.offlineAnswerText.value = code;
+        this._renderQrInto(this.el.offlineAnswerQr, code, 'L');
+        this.el.offlineAnswerOutputWrap.classList.remove('hidden');
+        this._setOfflineFeedback('Risposta pronta! Restituiscila al Dispositivo A per aprire la connessione.', false);
+      } catch (err) {
+        this._setOfflineFeedback(err?.message || 'Errore nella generazione della Risposta offline.', true);
+      } finally {
+        this.el.btnOfflineCreateAnswer.disabled = false;
+      }
+    });
+
+    this.el.btnOfflineCopyAnswer.addEventListener('click', async () => {
+      const code = this.el.offlineAnswerText.value;
+      if (!code) return;
+      try {
+        await navigator.clipboard.writeText(code);
+        this.el.btnOfflineCopyAnswer.textContent = 'Risposta Copiata!';
+        setTimeout(() => { this.el.btnOfflineCopyAnswer.textContent = 'Copia Risposta'; }, 1600);
+      } catch {
+        window.prompt('Copia codice Risposta:', code);
+      }
+    });
+
+    this.el.btnOfflineAcceptAnswer.addEventListener('click', async () => {
+      const answerCode = this.el.offlineHostAnswerInput.value.trim();
+      if (!answerCode) {
+        this._setOfflineFeedback('Incolla il codice Answer ricevuto dal Dispositivo B.', true);
+        return;
+      }
+      if (!this.activeOfflinePeer) {
+        this._setOfflineFeedback('Crea prima un’Offerta offline al Passo 1.', true);
+        return;
+      }
+      this.el.btnOfflineAcceptAnswer.disabled = true;
+      this._setOfflineFeedback('Apertura canale P2P locale in corso...', false);
+      try {
+        await this.activeOfflinePeer.acceptAnswer(answerCode);
+        this._setOfflineFeedback('Answer applicata! Attesa apertura DataChannel locale...', false);
+      } catch (err) {
+        this._setOfflineFeedback(err?.message || 'Risposta offline non valida.', true);
+      } finally {
+        this.el.btnOfflineAcceptAnswer.disabled = false;
+      }
+    });
   }
 
   _bindFileControls() {
@@ -538,6 +693,10 @@ export class AirDeckUI {
       card.classList.toggle('selected', card.dataset.mode === settings.connectionMode);
     }
 
+    const isOffline = settings.connectionMode === 'offline';
+    this.el.onlinePairingLayout.classList.toggle('hidden', isOffline);
+    this.el.offlinePairingCard.classList.toggle('hidden', !isOffline);
+
     this.el.settingDeviceName.value = settings.deviceName;
     this.el.settingChunkSize.value = String(settings.chunkSizeKb);
     this.el.settingSignalingMode.value = settings.signalingMode;
@@ -560,31 +719,36 @@ export class AirDeckUI {
   }
 
   _renderQrCode(url) {
-    const container = this.el.qrContainer;
+    this._renderQrInto(this.el.qrContainer, url, 'M');
+  }
+
+  _renderQrInto(container, text, errorCorrection = 'M') {
     container.textContent = '';
-    if (!url || typeof globalThis.qrcode !== 'function') {
+    if (!text || typeof globalThis.qrcode !== 'function') {
       const msg = document.createElement('span');
       msg.className = 'qr-caption';
-      msg.textContent = url ? 'QR non disponibile offline' : 'Generazione QR...';
+      msg.textContent = text ? 'QR non disponibile offline' : 'Generazione QR...';
       container.appendChild(msg);
       return;
     }
     try {
-      const qr = globalThis.qrcode(0, 'M');
-      qr.addData(url);
+      const qr = globalThis.qrcode(0, errorCorrection);
+      qr.addData(text);
       qr.make();
       const svgMarkup = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
       const parser = new DOMParser();
       const doc = parser.parseFromString(svgMarkup, 'image/svg+xml');
       const svgEl = doc.documentElement;
       if (svgEl && svgEl.nodeName.toLowerCase() === 'svg') {
-        svgEl.setAttribute('aria-label', 'QR Code stanza AirDeck');
+        svgEl.setAttribute('aria-label', 'QR Code AirDeck');
         container.appendChild(document.importNode(svgEl, true));
       }
     } catch {
       const msg = document.createElement('span');
       msg.className = 'qr-caption';
-      msg.textContent = 'Errore generazione QR';
+      msg.textContent = text.length > 1800
+        ? 'SDP troppo lungo per un singolo QR: usa Copia / Incolla.'
+        : 'Errore generazione QR';
       container.appendChild(msg);
     }
   }
