@@ -9,7 +9,7 @@ LOG_FILE="${OUT_DIR}/last_run.log"
 exec > >(tee "${LOG_FILE}") 2>&1
 
 echo "=========================================="
-echo "  AirDeck CLI Test Suite (v0.5.0)"
+echo "  AirDeck CLI Test Suite (v0.5.1)"
 echo "  $(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 echo "=========================================="
 
@@ -68,7 +68,7 @@ if node -e "
   const m = JSON.parse(fs.readFileSync('${NODE_ROOT}/manifest.json', 'utf8'));
   const a = JSON.parse(fs.readFileSync('${NODE_ROOT}/.well-known/assetlinks.json', 'utf8'));
   if (!Array.isArray(a)) throw new Error('assetlinks.json must be an array');
-  if (m.start_url !== './' || m.scope !== './') throw new Error('manifest paths must be relative ./ for GitHub Pages');
+  if (m.id !== '/AirDeck/' || m.start_url !== '/AirDeck/' || m.scope !== '/AirDeck/') throw new Error('manifest id/start_url/scope must be isolated to /AirDeck/ for GitHub Pages');
   if (!Array.isArray(m.icons) || m.icons.length < 4) throw new Error('Expected separate any/maskable PNG icons');
   for (const icon of m.icons) {
     if (icon.type !== 'image/png' || icon.src.endsWith('.svg')) throw new Error('SVG forbidden in manifest.json');
@@ -88,12 +88,25 @@ else
   fail "Missing inline Base64 apple-touch-icon in index.html"
 fi
 
-if grep -q "APP_VERSION = '0.5.0'" "${ROOT_DIR}/js/config.js" \
-  && grep -q "CACHE_NAME = 'airdeck-v0.5.0'" "${ROOT_DIR}/sw.js" \
-  && grep -q "v0.5.0" "${ROOT_DIR}/index.html" \
-  && grep -q "0.5.0" "${ROOT_DIR}/CHANGELOG.md" \
-  && grep -q "0.5.0" "${ROOT_DIR}/README.md"; then
-  pass "Version 0.5.0 aligned across project files"
+if grep -q 'name="mobile-web-app-capable" content="yes"' "${ROOT_DIR}/index.html" \
+  && grep -q 'name="apple-mobile-web-app-capable" content="yes"' "${ROOT_DIR}/index.html"; then
+  pass "mobile-web-app-capable and apple-mobile-web-app-capable present in index.html"
+else
+  fail "Missing web-app-capable meta tags in index.html"
+fi
+
+if grep -q "console.warn('SW registration failed:'" "${ROOT_DIR}/js/app.js"; then
+  pass "Service Worker registration logs failures explicitly"
+else
+  fail "Missing console.warn('SW registration failed:') in js/app.js"
+fi
+
+if grep -q "APP_VERSION = '0.5.1'" "${ROOT_DIR}/js/config.js" \
+  && grep -q "CACHE_NAME = 'airdeck-v0.5.1'" "${ROOT_DIR}/sw.js" \
+  && grep -q "v0.5.1" "${ROOT_DIR}/index.html" \
+  && grep -q "0.5.1" "${ROOT_DIR}/CHANGELOG.md" \
+  && grep -q "0.5.1" "${ROOT_DIR}/README.md"; then
+  pass "Version 0.5.1 aligned across project files"
 else
   fail "Version alignment mismatch across project files"
 fi

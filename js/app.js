@@ -1,5 +1,5 @@
 /**
- * AirDeck Main Entrypoint (v0.1.0).
+ * AirDeck Main Entrypoint (v0.5.1).
  * Wires Service Worker, WakeLock, FSM, ConnectionManager, TransferManager, ScreenManager, and UI.
  */
 import { APP_VERSION, detectIOSBrowserStatus, isValidRoomCode, normalizeRoomCode } from './config.js';
@@ -20,6 +20,7 @@ function registerServiceWorker(logger) {
           logger.info('PWA', `Service Worker attivo (v${APP_VERSION})`, reg.scope);
         })
         .catch((err) => {
+          console.warn('SW registration failed:', err);
           logger.warn('PWA', 'Registrazione Service Worker non riuscita', err?.message || String(err));
         });
     });

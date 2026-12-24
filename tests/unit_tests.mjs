@@ -83,8 +83,8 @@ class MockPeer extends MockEmitter {
 
 console.log('Running AirDeck unit tests...');
 
-await test('APP_VERSION is valid pre-release v0.5.0', () => {
-  assert.equal(APP_VERSION, '0.5.0');
+await test('APP_VERSION is valid pre-release v0.5.1', () => {
+  assert.equal(APP_VERSION, '0.5.1');
   assert.equal(MEDIA_ICE_GRACE_MS, 3000);
   assert.deepEqual(Array.from(SIGNALING_RETRY_DELAYS_MS), [1000, 2000, 4000, 8000]);
 });

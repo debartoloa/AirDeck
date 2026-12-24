@@ -1,10 +1,10 @@
 {
-  "id": "./",
+  "id": "/AirDeck/",
   "name": "AirDeck",
   "short_name": "AirDeck",
   "description": "PWA multipiattaforma per trasferimento file P2P bidirezionale, appunti condivisi e screen mirroring WebRTC con fallback TURN.",
-  "start_url": "./",
-  "scope": "./",
+  "start_url": "/AirDeck/",
+  "scope": "/AirDeck/",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#f8fafc",

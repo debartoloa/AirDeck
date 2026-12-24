@@ -3,6 +3,16 @@
 Tutte le modifiche rilevanti a **AirDeck** sono documentate in questo file.
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
+## [0.5.1] - 2026-12-24
+
+### Changed
+- **Conformità skill PWA & isolamento GitHub Pages:**
+  - Aggiornato `manifest.json` con `"id": "/AirDeck/"`, `"start_url": "/AirDeck/"` e `"scope": "/AirDeck/"` per evitare conflitti di scope con altre PWA sullo stesso dominio `github.io`.
+  - Aggiunto `<meta name="mobile-web-app-capable" content="yes">` accanto a `<meta name="apple-mobile-web-app-capable" content="yes">` in `index.html`.
+  - Pulsante **"Installa App"** sempre visibile in header quando l'app non è ancora in modalità `standalone`, con gestione `beforeinstallprompt` / `appinstalled` e guida fallback esplicita per iOS/iPadOS (*"Apri in Safari, tocca Condividi → Aggiungi alla schermata Home."*) e altri browser (*"Apri il menu del browser (⋮) → Installa app (no incognito)."*).
+  - Aggiunto `console.warn('SW registration failed:', err)` esplicito nel fallimento della registrazione Service Worker in `js/app.js` e rimosse righe duplicate in `_bindInstallPrompt()`.
+  - Aggiornato `CACHE_NAME` a `airdeck-v0.5.1` e allineata la versione `0.5.1` su tutto il repository.
+
 ## [0.5.0] - 2026-12-21
 
 ### Added

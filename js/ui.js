@@ -39,6 +39,9 @@ export class AirDeckUI {
       modePill: document.getElementById('connection-mode-pill'),
       wakeBadge: document.getElementById('wakelock-badge'),
       installBtn: document.getElementById('btn-install-pwa'),
+      installGuideBanner: document.getElementById('install-guide-banner'),
+      installGuideText: document.getElementById('install-guide-text'),
+      btnInstallGuideClose: document.getElementById('btn-install-guide-close'),
       insecureBanner: document.getElementById('insecure-banner'),
       iosBrowserBanner: document.getElementById('ios-browser-banner'),
       btnIosCopyLink: document.getElementById('btn-ios-copy-link'),
@@ -641,34 +644,64 @@ export class AirDeckUI {
     });
   }
 
+  _isStandaloneMode() {
+    const mediaStandalone = typeof window.matchMedia === 'function'
+      && window.matchMedia('(display-mode: standalone)').matches;
+    const iosStandalone = window.navigator.standalone === true;
+    return Boolean(mediaStandalone || iosStandalone);
+  }
+
   _bindInstallPrompt() {
+    if (this._isStandaloneMode()) {
+      this.el.installBtn.classList.add('hidden');
+      this.el.installGuideBanner.classList.add('hidden');
+      return;
+    }
+
+    // Keep "Installa App" visible when not yet installed so users never depend on auto-banner
+    this.el.installBtn.classList.remove('hidden');
+
+    this.el.btnInstallGuideClose.addEventListener('click', () => {
+      this.el.installGuideBanner.classList.add('hidden');
+    });
+
     window.addEventListener('beforeinstallprompt', (event) => {
       event.preventDefault();
       this.deferredInstallPrompt = event;
-      this.el.installBtn.classList.remove('hidden');
+      if (!this._isStandaloneMode()) {
+        this.el.installBtn.classList.remove('hidden');
+      }
     });
 
     this.el.installBtn.addEventListener('click', async () => {
-      if (!this.deferredInstallPrompt) return;
-      this.deferredInstallPrompt.prompt();
-      try {
-        await this.deferredInstallPrompt.userChoice;
-      } catch {
-        // Ignore
+      if (this.deferredInstallPrompt) {
+        this.deferredInstallPrompt.prompt();
+        try {
+          const choice = await this.deferredInstallPrompt.userChoice;
+          if (choice && choice.outcome === 'accepted') {
+            this.el.installBtn.classList.add('hidden');
+            this.el.installGuideBanner.classList.add('hidden');
+          }
+        } catch {
+          // Ignore prompt errors
+        }
+        this.deferredInstallPrompt = null;
+        return;
       }
-      const profile = detectDeviceProfile();
-    this.isAppleMobile = profile.platform === 'iOS' || profile.platform === 'iPadOS';
-    this.el.screenVoipMicToggle.checked = this.isAppleMobile;
-    this.deferredInstallPrompt = null;
-      this.el.installBtn.classList.add('hidden');
+
+      // Native prompt unavailable: show explicit platform instructions
+      const guideText = this.isAppleMobile
+        ? 'Apri in Safari, tocca Condividi → Aggiungi alla schermata Home.'
+        : 'Apri il menu del browser (⋮) → Installa app (no incognito).';
+      this.el.installGuideText.textContent = guideText;
+      this.el.installGuideBanner.classList.remove('hidden');
     });
 
     window.addEventListener('appinstalled', () => {
+      this.deferredInstallPrompt = null;
       this.el.installBtn.classList.add('hidden');
-      const profile = detectDeviceProfile();
-    this.isAppleMobile = profile.platform === 'iOS' || profile.platform === 'iPadOS';
-    this.el.screenVoipMicToggle.checked = this.isAppleMobile;
-    this.deferredInstallPrompt = null;
+      this.el.installGuideBanner.classList.add('hidden');
+      this.logger.info('PWA', 'AirDeck installato come applicazione');
     });
   }
 

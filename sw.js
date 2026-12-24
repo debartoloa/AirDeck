@@ -2,23 +2,23 @@
  * AirDeck Service Worker (Network-First with Full Offline App Shell Precache).
  * Version-locked CACHE_NAME keeps assets fresh across releases while allowing 100% offline boot.
  */
-const CACHE_NAME = 'airdeck-v0.5.0';
+const CACHE_NAME = 'airdeck-v0.5.1';
 
 const PRECACHE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './css/style.css?v=0.5.0',
-  './js/config.js?v=0.5.0',
-  './js/storage.js?v=0.5.0',
-  './js/fsm.js?v=0.5.0',
-  './js/wakeLock.js?v=0.5.0',
-  './js/offlinePeer.js?v=0.5.0',
-  './js/connection.js?v=0.5.0',
-  './js/transfer.js?v=0.5.0',
-  './js/screen.js?v=0.5.0',
-  './js/ui.js?v=0.5.0',
-  './js/app.js?v=0.5.0',
+  './css/style.css?v=0.5.1',
+  './js/config.js?v=0.5.1',
+  './js/storage.js?v=0.5.1',
+  './js/fsm.js?v=0.5.1',
+  './js/wakeLock.js?v=0.5.1',
+  './js/offlinePeer.js?v=0.5.1',
+  './js/connection.js?v=0.5.1',
+  './js/transfer.js?v=0.5.1',
+  './js/screen.js?v=0.5.1',
+  './js/ui.js?v=0.5.1',
+  './js/app.js?v=0.5.1',
   './assets/icons/icon-192.png',
   './assets/icons/icon-512.png',
   './assets/icons/apple-touch-icon.png'
