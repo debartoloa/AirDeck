@@ -1087,6 +1087,37 @@ html, body {
   line-height: 1.35;
 }
 
+/* Auto-update available banner & manual check row */
+.update-banner {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary-dark);
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.update-check-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.update-check-status {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.update-check-status.is-update {
+  color: var(--primary-dark);
+}
+
+.update-check-status.is-error {
+  color: var(--danger-text);
+}
+
 /* On-demand PiP Keep-Alive (Plan B) */
 .pip-keepalive-wrap {
   margin-top: 10px;

@@ -2,7 +2,7 @@
  * AirDeck core configuration and pure utility helpers.
  * Version must remain aligned across sw.js, index.html, CHANGELOG.md, README.md, and Git tag.
  */
-export const APP_VERSION = '0.6.1';
+export const APP_VERSION = '0.7.0';
 export const APP_NAME = 'AirDeck';
 
 export const ROOM_PREFIX = 'airdeck-room-';
@@ -186,6 +186,33 @@ export function formatSpeed(bytesPerSec) {
     return `${(value / (1024 * 1024)).toFixed(2)} MB/s`;
   }
   return `${(value / 1024).toFixed(0)} KB/s`;
+}
+
+/**
+ * Extracts semantic version string from Service Worker CACHE_NAME declaration.
+ * Pure helper exported for unit testing.
+ */
+export function extractCacheVersion(swSource) {
+  const match = String(swSource || '').match(/CACHE_NAME\s*=\s*['"]airdeck-v(\d+\.\d+\.\d+)['"]/);
+  return match ? match[1] : null;
+}
+
+/**
+ * Returns true if `remoteVersion` is strictly newer than `currentVersion` (SemVer X.Y.Z).
+ * Pure helper exported for unit testing.
+ */
+export function isNewerVersion(remoteVersion, currentVersion = APP_VERSION) {
+  const parse = (v) => String(v || '').replace(/^v/i, '').split('.').map((n) => Number.parseInt(n, 10));
+  const r = parse(remoteVersion);
+  const c = parse(currentVersion);
+  if (r.length !== 3 || c.length !== 3 || r.some(Number.isNaN) || c.some(Number.isNaN)) {
+    return false;
+  }
+  for (let i = 0; i < 3; i += 1) {
+    if (r[i] > c[i]) return true;
+    if (r[i] < c[i]) return false;
+  }
+  return false;
 }
 
 /**

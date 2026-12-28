@@ -9,9 +9,11 @@ import {
   ROOM_CODE_LENGTH,
   SIGNALING_RETRY_DELAYS_MS,
   detectIOSBrowserStatus,
+  extractCacheVersion,
   formatBytes,
   formatSpeed,
   generateRoomCode,
+  isNewerVersion,
   isNonSafariIOS,
   isValidRoomCode,
   normalizeRoomCode
@@ -84,8 +86,8 @@ class MockPeer extends MockEmitter {
 
 console.log('Running AirDeck unit tests...');
 
-await test('APP_VERSION is valid pre-release v0.6.1 and includes Cloudflare STUN default', () => {
-  assert.equal(APP_VERSION, '0.6.1');
+await test('APP_VERSION is valid pre-release v0.7.0 and includes Cloudflare STUN default', () => {
+  assert.equal(APP_VERSION, '0.7.0');
   assert.equal(DEFAULT_STUN_SERVERS.includes('stun:stun.cloudflare.com:3478'), true);
   assert.equal(DEFAULT_STUN_SERVERS.includes('stun:stun.l.google.com:19302'), true);
   assert.equal(MEDIA_ICE_GRACE_MS, 3000);
@@ -612,6 +614,17 @@ await test('ConnectionManager logs only TURN enabled status without leaking cred
   assert.equal(logText.includes(secretPass), false);
   assert.equal(logText.includes('relay.example.com'), false);
   cm.destroy();
+});
+
+await test('extractCacheVersion and isNewerVersion detect available updates accurately', () => {
+  assert.equal(extractCacheVersion("const CACHE_NAME = 'airdeck-v0.7.2';"), '0.7.2');
+  assert.equal(extractCacheVersion('no cache name here'), null);
+  assert.equal(isNewerVersion('0.7.1', '0.7.0'), true);
+  assert.equal(isNewerVersion('0.8.0', '0.7.9'), true);
+  assert.equal(isNewerVersion('1.0.0', '0.9.9'), true);
+  assert.equal(isNewerVersion('0.7.0', '0.7.0'), false);
+  assert.equal(isNewerVersion('0.6.9', '0.7.0'), false);
+  assert.equal(isNewerVersion('invalid', '0.7.0'), false);
 });
 
 console.log(`All ${passed} unit tests passed.`);

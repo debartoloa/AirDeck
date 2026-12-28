@@ -22,7 +22,18 @@ const TX_STATUS_LABELS = {
 };
 
 export class AirDeckUI {
-  constructor({ logger, connectionManager, transferManager, screenManager, wakeLockManager, settings, onSaveSettings, onResetSettings }) {
+  constructor({
+    logger,
+    connectionManager,
+    transferManager,
+    screenManager,
+    wakeLockManager,
+    settings,
+    onSaveSettings,
+    onResetSettings,
+    onCheckUpdates,
+    onApplyUpdate
+  }) {
     this.logger = logger;
     this.connectionManager = connectionManager;
     this.transferManager = transferManager;
@@ -31,6 +42,8 @@ export class AirDeckUI {
     this.settings = settings;
     this.onSaveSettings = onSaveSettings;
     this.onResetSettings = onResetSettings;
+    this.onCheckUpdates = typeof onCheckUpdates === 'function' ? onCheckUpdates : null;
+    this.onApplyUpdate = typeof onApplyUpdate === 'function' ? onApplyUpdate : () => window.location.reload();
 
     this.el = {
       versionBadge: document.getElementById('app-version-badge'),
@@ -41,6 +54,12 @@ export class AirDeckUI {
       installGuideBanner: document.getElementById('install-guide-banner'),
       installGuideText: document.getElementById('install-guide-text'),
       btnInstallGuideClose: document.getElementById('btn-install-guide-close'),
+      updateBanner: document.getElementById('update-banner'),
+      updateBannerTitle: document.getElementById('update-banner-title'),
+      btnApplyUpdate: document.getElementById('btn-apply-update'),
+      btnUpdateBannerClose: document.getElementById('btn-update-banner-close'),
+      btnCheckUpdates: document.getElementById('btn-check-updates'),
+      updateCheckStatus: document.getElementById('update-check-status'),
       insecureBanner: document.getElementById('insecure-banner'),
       iosBrowserBanner: document.getElementById('ios-browser-banner'),
       btnIosCopyLink: document.getElementById('btn-ios-copy-link'),
@@ -201,6 +220,7 @@ export class AirDeckUI {
     this._bindSettingsControls();
     this._bindLogControls();
     this._bindInstallPrompt();
+    this._bindUpdateControls();
 
     this.applySettingsToUI(this.settings);
     this.renderScreenState(this.screenManager.getSnapshot());
@@ -757,6 +777,40 @@ export class AirDeckUI {
       this.el.installGuideBanner.classList.add('hidden');
       this.logger.info('PWA', 'AirDeck installato come applicazione');
     });
+  }
+
+  _bindUpdateControls() {
+    this.el.btnApplyUpdate.addEventListener('click', () => {
+      this.onApplyUpdate();
+    });
+
+    this.el.btnUpdateBannerClose.addEventListener('click', () => {
+      this.el.updateBanner.classList.add('hidden');
+    });
+
+    this.el.btnCheckUpdates.addEventListener('click', async () => {
+      if (!this.onCheckUpdates) return;
+      this.el.btnCheckUpdates.disabled = true;
+      this.el.updateCheckStatus.className = 'update-check-status';
+      this.el.updateCheckStatus.textContent = 'Controllo in corso...';
+
+      const res = await this.onCheckUpdates();
+      this.el.btnCheckUpdates.disabled = false;
+      this.el.updateCheckStatus.textContent = res.message || '';
+      this.el.updateCheckStatus.classList.toggle('is-update', Boolean(res.updateAvailable));
+      this.el.updateCheckStatus.classList.toggle('is-error', res.ok === false);
+
+      if (res.updateAvailable) {
+        this.showUpdateBanner(res.version);
+      }
+    });
+  }
+
+  showUpdateBanner(version = null) {
+    this.el.updateBannerTitle.textContent = version
+      ? `Nuova versione disponibile (v${version})`
+      : 'Nuova versione disponibile';
+    this.el.updateBanner.classList.remove('hidden');
   }
 
   _showInlineFeedback(el, message, isError) {

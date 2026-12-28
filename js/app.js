@@ -1,8 +1,15 @@
 /**
- * AirDeck Main Entrypoint (v0.6.1).
- * Wires Service Worker, WakeLock, FSM, ConnectionManager, TransferManager, ScreenManager, and UI.
+ * AirDeck Main Entrypoint (v0.7.0).
+ * Wires Service Worker (with auto-update check), WakeLock, FSM, ConnectionManager, TransferManager, ScreenManager, and UI.
  */
-import { APP_VERSION, detectIOSBrowserStatus, isValidRoomCode, normalizeRoomCode } from './config.js';
+import {
+  APP_VERSION,
+  detectIOSBrowserStatus,
+  extractCacheVersion,
+  isNewerVersion,
+  isValidRoomCode,
+  normalizeRoomCode
+} from './config.js';
 import { ConnectionManager } from './connection.js';
 import { ConnectionFSM, DiagnosticLogger } from './fsm.js';
 import { ScreenManager } from './screen.js';
@@ -11,20 +18,120 @@ import { TransferManager } from './transfer.js';
 import { AirDeckUI } from './ui.js';
 import { WakeLockManager } from './wakeLock.js';
 
-function registerServiceWorker(logger) {
-  if ('serviceWorker' in navigator && window.isSecureContext) {
+const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+const UPDATE_CHECK_THROTTLE_MS = 5 * 60 * 1000;
+
+function createUpdateController(logger, onUpdateAvailable) {
+  let registration = null;
+  let updateNotified = false;
+  let lastCheckAt = 0;
+  const hadController = typeof navigator !== 'undefined'
+    && 'serviceWorker' in navigator
+    && Boolean(navigator.serviceWorker.controller);
+
+  const notifyUpdate = (version = null) => {
+    if (updateNotified) return;
+    updateNotified = true;
+    const detail = version ? `v${version}` : 'nuova build';
+    logger.info('PWA', `Aggiornamento disponibile (${detail})`);
+    if (typeof onUpdateAvailable === 'function') {
+      onUpdateAvailable(version);
+    }
+  };
+
+  const checkForUpdates = async ({ manual = false } = {}) => {
+    const now = Date.now();
+    if (!manual && now - lastCheckAt < UPDATE_CHECK_THROTTLE_MS) {
+      return { ok: true, skipped: true };
+    }
+    lastCheckAt = now;
+
+    if (!window.isSecureContext) {
+      return { ok: false, message: 'Verifica aggiornamenti disponibile solo su HTTPS o localhost.' };
+    }
+
+    try {
+      if (registration && typeof registration.update === 'function') {
+        await registration.update();
+      }
+      const res = await fetch(`./sw.js?check=${now}`, { cache: 'no-store' });
+      if (!res.ok) {
+        return { ok: false, message: `Controllo non riuscito (HTTP ${res.status}).` };
+      }
+      const text = await res.text();
+      const remoteVersion = extractCacheVersion(text);
+      if (remoteVersion && isNewerVersion(remoteVersion, APP_VERSION)) {
+        notifyUpdate(remoteVersion);
+        return { ok: true, updateAvailable: true, version: remoteVersion, message: `Nuova versione disponibile: v${remoteVersion}` };
+      }
+      return { ok: true, updateAvailable: false, version: APP_VERSION, message: `AirDeck è già aggiornato (v${APP_VERSION}).` };
+    } catch (err) {
+      const detail = err?.message || String(err);
+      logger.warn('PWA', 'Errore verifica aggiornamenti', detail);
+      return { ok: false, message: `Impossibile verificare aggiornamenti (offline o errore rete).` };
+    }
+  };
+
+  const register = () => {
+    if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController) {
+        notifyUpdate(null);
+      }
+    });
+
     window.addEventListener('load', () => {
       navigator.serviceWorker
         .register('./sw.js', { scope: './' })
         .then((reg) => {
+          registration = reg;
           logger.info('PWA', `Service Worker attivo (v${APP_VERSION})`, reg.scope);
+
+          if (reg.waiting && hadController) {
+            notifyUpdate(null);
+          }
+
+          reg.addEventListener('updatefound', () => {
+            const installing = reg.installing;
+            if (!installing) return;
+            installing.addEventListener('statechange', () => {
+              if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                notifyUpdate(null);
+              }
+            });
+          });
+
+          // Initial background check shortly after load
+          checkForUpdates({ manual: true });
         })
         .catch((err) => {
           console.warn('SW registration failed:', err);
           logger.warn('PWA', 'Registrazione Service Worker non riuscita', err?.message || String(err));
         });
     });
-  }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        checkForUpdates({ manual: false });
+      }
+    });
+
+    setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        checkForUpdates({ manual: false });
+      }
+    }, UPDATE_CHECK_INTERVAL_MS);
+  };
+
+  const applyUpdate = () => {
+    if (registration && registration.waiting) {
+      registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+    }
+    window.location.reload();
+  };
+
+  return { register, checkForUpdates, applyUpdate };
 }
 
 function bootstrap() {
@@ -43,6 +150,9 @@ function bootstrap() {
 
   let transferManager = null;
   let screenManager = null;
+  const updateController = createUpdateController(logger, (version) => {
+    if (ui) ui.showUpdateBanner(version);
+  });
 
   const connectionManager = new ConnectionManager({
     fsm,
@@ -116,7 +226,9 @@ function bootstrap() {
       connectionManager.updateSettings(settings);
       transferManager.updateSettings(settings);
       return settings;
-    }
+    },
+    onCheckUpdates: () => updateController.checkForUpdates({ manual: true }),
+    onApplyUpdate: () => updateController.applyUpdate()
   });
 
   fsm.subscribe((snapshot) => ui.renderState(snapshot));
@@ -124,7 +236,7 @@ function bootstrap() {
 
   logger.info('App', `Avvio AirDeck v${APP_VERSION}`);
   logger.info('Browser', `Ambiente rilevato: ${detectIOSBrowserStatus()}`);
-  registerServiceWorker(logger);
+  updateController.register();
   if (settings.wakeLockEnabled) {
     wakeLockManager.request();
   }

@@ -3,6 +3,15 @@
 Tutte le modifiche rilevanti a **AirDeck** sono documentate in questo file.
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
+## [0.7.0] - 2026-12-28
+
+### Added
+- **Autocontrollo automatico delle nuove versioni:**
+  - `createUpdateController()` in `js/app.js` monitora `updatefound`, `controllerchange` e `reg.update()` all'avvio, al ritorno in primo piano (`visibilitychange`, throttle 5 min) e ogni 30 minuti, confrontando anche la versione remota di `CACHE_NAME` in `sw.js` (`cache: 'no-store'`).
+  - Banner non bloccante **"Nuova versione disponibile — Aggiorna ora"** (nessun reload forzato durante trasferimenti file o screen mirroring).
+  - Pulsante manuale **"Verifica aggiornamenti"** con stato esplicito nella scheda **Tecnico**.
+  - Helper puri `extractCacheVersion()` e `isNewerVersion()` in `js/config.js` e gestore `SKIP_WAITING` in `sw.js`.
+
 ## [0.6.1] - 2026-12-28
 
 ### Changed
