@@ -65,11 +65,14 @@ html, body {
   min-height: 100vh;
 }
 
-/* Sticky Header with safe-area-inset-top */
+/* Fixed Header with safe-area-inset-top (never scrolls away, including iOS Standalone) */
 .app-header {
-  position: sticky;
+  position: fixed;
   top: 0;
-  z-index: 20;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  min-height: calc(var(--header-h) + env(safe-area-inset-top, 0px));
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
@@ -169,14 +172,14 @@ html, body {
   white-space: nowrap;
 }
 
-/* Main Content */
+/* Main Content (compensates fixed header + fixed bottom-nav) */
 .main-content {
   flex: 1;
   position: relative;
   width: 100%;
   max-width: 1040px;
   margin: 0 auto;
-  padding: 16px 16px 96px; /* >= bottom-nav height */
+  padding: calc(var(--header-h) + 16px + env(safe-area-inset-top, 0px)) 16px 96px;
 }
 
 .tab-panel {

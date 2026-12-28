@@ -96,8 +96,8 @@ class MockPeer extends MockEmitter {
 
 console.log('Running AirDeck unit tests...');
 
-await test('APP_VERSION is valid pre-release v0.8.0 and includes Cloudflare STUN default', () => {
-  assert.equal(APP_VERSION, '0.8.0');
+await test('APP_VERSION is valid pre-release v0.8.1 and includes Cloudflare STUN default', () => {
+  assert.equal(APP_VERSION, '0.8.1');
   assert.equal(DEFAULT_STUN_SERVERS.includes('stun:stun.cloudflare.com:3478'), true);
   assert.equal(DEFAULT_STUN_SERVERS.includes('stun:stun.l.google.com:19302'), true);
   assert.equal(MEDIA_ICE_GRACE_MS, 3000);

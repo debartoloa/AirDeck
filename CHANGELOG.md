@@ -3,6 +3,11 @@
 Tutte le modifiche rilevanti a **AirDeck** sono documentate in questo file.
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
+## [0.8.1] - 2026-12-28
+
+### Fixed
+- **Barra superiore fissa (`position: fixed`):** convertita `.app-header` da `sticky` a `fixed` (`top: 0; left: 0; right: 0; z-index: 30`) con compensazione `padding-top` su `.main-content` e spostamento di `#insecure-banner` all'interno del flusso principale, così l'header resta sempre bloccato in alto durante lo scorrimento su desktop, Android e iOS Standalone.
+
 ## [0.8.0] - 2026-12-28
 
 ### Changed
