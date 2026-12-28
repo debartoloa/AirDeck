@@ -19,7 +19,7 @@ import { ConnectionManager } from '../js/connection.js';
 import { ConnectionFSM, ConnectionState, DiagnosticLogger } from '../js/fsm.js';
 import { decodeOfflineSdp, encodeOfflineSdp, waitForIceGatheringComplete } from '../js/offlinePeer.js';
 import { ScreenManager, combineMediaStreams, formatElapsedTimer } from '../js/screen.js';
-import { hasValidTurnConfig, loadSettings } from '../js/storage.js';
+import { clearTurnCredentials, hasValidTurnConfig, loadSettings, saveSettings } from '../js/storage.js';
 import { decodeChunkPacket, encodeChunkPacket } from '../js/transfer.js';
 
 let passed = 0;
@@ -83,8 +83,8 @@ class MockPeer extends MockEmitter {
 
 console.log('Running AirDeck unit tests...');
 
-await test('APP_VERSION is valid pre-release v0.5.1', () => {
-  assert.equal(APP_VERSION, '0.5.1');
+await test('APP_VERSION is valid pre-release v0.6.0', () => {
+  assert.equal(APP_VERSION, '0.6.0');
   assert.equal(MEDIA_ICE_GRACE_MS, 3000);
   assert.deepEqual(Array.from(SIGNALING_RETRY_DELAYS_MS), [1000, 2000, 4000, 8000]);
 });
@@ -565,6 +565,49 @@ await test('ConnectionManager integrates OfflinePeer RTCDataChannel seamlessly',
   assert.equal(sentControl.length, 2); // hello + clipboard
   assert.equal(sentBinary.length, 1);
 
+  cm.destroy();
+});
+
+await test('storage migrates legacy modes to direct and clears TURN credentials cleanly', () => {
+  const migrated = saveSettings({ connectionMode: 'auto', turnUrl: 'turn:example.com:3478', turnUsername: 'u', turnCredential: 'p' });
+  assert.equal(migrated.connectionMode, 'direct');
+  assert.equal(hasValidTurnConfig(migrated), true);
+
+  const cleared = clearTurnCredentials();
+  assert.equal(cleared.turnUrl, '');
+  assert.equal(cleared.turnUsername, '');
+  assert.equal(cleared.turnCredential, '');
+  assert.equal(hasValidTurnConfig(cleared), false);
+
+  const remoteMode = saveSettings({ connectionMode: 'relay' });
+  assert.equal(remoteMode.connectionMode, 'relay');
+});
+
+await test('ConnectionManager logs only TURN enabled status without leaking credentials', () => {
+  const logger = new DiagnosticLogger(50);
+  const fsm = new ConnectionFSM(logger);
+  const secretPass = 'super-secret-turn-pass-123';
+  const cm = new ConnectionManager({
+    fsm,
+    logger,
+    settings: {
+      ...loadSettings(),
+      connectionMode: 'relay',
+      turnUrl: 'turn:relay.example.com:3478',
+      turnUsername: 'alice',
+      turnCredential: secretPass
+    }
+  });
+
+  const policy = cm._resolveRequestedPolicy();
+  assert.equal(policy.ok, true);
+  assert.equal(policy.policy, 'all');
+  assert.equal(policy.hasTurn, true);
+
+  const logText = logger.exportText();
+  assert.equal(logText.includes('TURN personalizzato attivo: sì'), true);
+  assert.equal(logText.includes(secretPass), false);
+  assert.equal(logText.includes('relay.example.com'), false);
   cm.destroy();
 });
 

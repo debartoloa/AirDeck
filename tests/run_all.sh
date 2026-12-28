@@ -9,7 +9,7 @@ LOG_FILE="${OUT_DIR}/last_run.log"
 exec > >(tee "${LOG_FILE}") 2>&1
 
 echo "=========================================="
-echo "  AirDeck CLI Test Suite (v0.5.1)"
+echo "  AirDeck CLI Test Suite (v0.6.0)"
 echo "  $(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 echo "=========================================="
 
@@ -101,12 +101,12 @@ else
   fail "Missing console.warn('SW registration failed:') in js/app.js"
 fi
 
-if grep -q "APP_VERSION = '0.5.1'" "${ROOT_DIR}/js/config.js" \
-  && grep -q "CACHE_NAME = 'airdeck-v0.5.1'" "${ROOT_DIR}/sw.js" \
-  && grep -q "v0.5.1" "${ROOT_DIR}/index.html" \
-  && grep -q "0.5.1" "${ROOT_DIR}/CHANGELOG.md" \
-  && grep -q "0.5.1" "${ROOT_DIR}/README.md"; then
-  pass "Version 0.5.1 aligned across project files"
+if grep -q "APP_VERSION = '0.6.0'" "${ROOT_DIR}/js/config.js" \
+  && grep -q "CACHE_NAME = 'airdeck-v0.6.0'" "${ROOT_DIR}/sw.js" \
+  && grep -q "v0.6.0" "${ROOT_DIR}/index.html" \
+  && grep -q "0.6.0" "${ROOT_DIR}/CHANGELOG.md" \
+  && grep -q "0.6.0" "${ROOT_DIR}/README.md"; then
+  pass "Version 0.6.0 aligned across project files"
 else
   fail "Version alignment mismatch across project files"
 fi

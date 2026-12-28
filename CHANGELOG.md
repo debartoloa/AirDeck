@@ -3,6 +3,16 @@
 Tutte le modifiche rilevanti a **AirDeck** sono documentate in questo file.
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
+## [0.6.0] - 2026-12-28
+
+### Changed
+- **UI semplificata a 2 sole modalità di connessione:**
+  - **Vicino** (*"Stesso Wi-Fi o Hotspot"*): WebRTC P2P diretto / STUN standard, pronto all'uso senza configurazione.
+  - **A distanza** (*"Reti diverse o 4G/5G"*): WebRTC + server TURN dell'utente salvato in `localStorage`, con fallback P2P automatico e avviso esplicito se le credenziali TURN non sono ancora configurate.
+- **Pannello compatto credenziali TURN (`localStorage`):** mostrato quando **"A distanza"** è attiva (espandibile/chiudibile, auto-aperto se vuoto) con campi URL/Username/Credential, pulsanti **Salva credenziali** e **Rimuovi**, e link rapidi a **Metered.ca Open Relay** e **Cloudflare Realtime TURN**.
+- **Privacy nei log diagnostici:** rimossa ogni stampa in chiaro dei dettagli TURN nei log della modalità **Tecnico**; viene loggato unicamente `"TURN personalizzato attivo: sì/no"`.
+- Migrazione automatica delle vecchie preferenze `auto`/`offline` salvate verso `direct` (**Vicino**).
+
 ## [0.5.1] - 2026-12-24
 
 ### Changed

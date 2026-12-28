@@ -248,7 +248,8 @@ export class ConnectionManager {
         servers.push({ urls: stunUrls });
       }
     }
-    if (hasValidTurnConfig(this.settings)) {
+    // Only attach user-provided TURN credentials when "A distanza" ('relay') mode is selected
+    if (this.settings.connectionMode === 'relay' && hasValidTurnConfig(this.settings)) {
       const turnEntry = { urls: this.settings.turnUrl.trim() };
       if (this.settings.turnUsername) turnEntry.username = this.settings.turnUsername;
       if (this.settings.turnCredential) turnEntry.credential = this.settings.turnCredential;
@@ -517,21 +518,13 @@ export class ConnectionManager {
 
   _resolveRequestedPolicy() {
     const mode = this.settings.connectionMode;
+    const hasTurn = hasValidTurnConfig(this.settings);
+    this.logger.info('TURN', `TURN personalizzato attivo: ${hasTurn && mode === 'relay' ? 'sì' : 'no'}`);
     if (mode === 'relay') {
-      if (!hasValidTurnConfig(this.settings)) {
-        return {
-          ok: false,
-          error: {
-            code: 'TURN_NOT_CONFIGURED',
-            title: 'Server TURN non configurato',
-            detail: 'Hai selezionato la modalità "Cloud Relay (TURN)", ma non è stato inserito alcun server turn:/turns:.',
-            hint: 'Inserisci URL, username e credenziale TURN nella scheda Tecnico oppure passa alla modalità "Automatica" o "P2P Diretta".'
-          }
-        };
-      }
-      return { ok: true, policy: 'relay' };
+      // Always allow WebRTC P2P fallback when user has not configured TURN credentials yet
+      return { ok: true, policy: 'all', hasTurn };
     }
-    return { ok: true, policy: 'all' };
+    return { ok: true, policy: 'all', hasTurn: false };
   }
 
   /**
@@ -561,7 +554,10 @@ export class ConnectionManager {
 
     const peerId = `${ROOM_PREFIX}${this.roomCode}`;
     const opts = this._buildPeerOptions(resolved.policy);
-    this.logger.info('Conn', `Creazione stanza ${this.roomCode} (${resolved.policy === 'relay' ? 'Relay TURN' : 'P2P Diretto'})`, this.diagnostics.signalingServer);
+    const modeLabel = this.settings.connectionMode === 'relay'
+      ? (resolved.hasTurn ? 'A distanza (STUN + TURN)' : 'A distanza (fallback P2P diretto)')
+      : 'Vicino (P2P locale / STUN)';
+    this.logger.info('Conn', `Creazione stanza ${this.roomCode} (${modeLabel})`, this.diagnostics.signalingServer);
 
     try {
       const peer = new globalThis.Peer(peerId, opts);

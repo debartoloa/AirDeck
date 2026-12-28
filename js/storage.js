@@ -11,7 +11,7 @@ function createDefaultSettings() {
   const profile = detectDeviceProfile();
   return {
     deviceName: profile.name,
-    connectionMode: 'auto',      // 'auto' | 'direct' | 'relay' | 'offline'
+    connectionMode: 'direct',    // 'direct' (Vicino) | 'relay' (A distanza)
     signalingMode: 'default',    // 'default' | 'custom'
     signalingHost: '',
     signalingPort: 443,
@@ -31,8 +31,12 @@ function normalizeSettings(raw) {
   const defaults = createDefaultSettings();
   const merged = { ...defaults, ...(raw && typeof raw === 'object' ? raw : {}) };
 
-  if (!['auto', 'direct', 'relay', 'offline'].includes(merged.connectionMode)) {
-    merged.connectionMode = 'auto';
+  // Migrate legacy modes ('auto', 'offline') cleanly to 'direct' (Vicino)
+  if (merged.connectionMode === 'auto' || merged.connectionMode === 'offline') {
+    merged.connectionMode = 'direct';
+  }
+  if (!['direct', 'relay'].includes(merged.connectionMode)) {
+    merged.connectionMode = 'direct';
   }
   if (!['default', 'custom'].includes(merged.signalingMode)) {
     merged.signalingMode = 'default';
@@ -113,6 +117,17 @@ export function resetSettings() {
     // Ignore storage errors
   }
   return defaults;
+}
+
+/**
+ * Removes saved TURN credentials from localStorage while keeping other settings intact.
+ */
+export function clearTurnCredentials() {
+  return saveSettings({
+    turnUrl: '',
+    turnUsername: '',
+    turnCredential: ''
+  });
 }
 
 /**

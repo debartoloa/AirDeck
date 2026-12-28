@@ -1007,6 +1007,79 @@ html, body {
   color: var(--primary-dark);
 }
 
+/* Compact "A distanza" TURN Credentials Panel */
+.remote-turn-panel {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.turn-warning-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-text);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.turn-warning-box svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.turn-details {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.turn-details-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
+  touch-action: manipulation;
+}
+
+.turn-details-summary::-webkit-details-marker {
+  display: none;
+}
+
+.turn-details-body {
+  padding: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--surface);
+}
+
+.turn-links-note {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.turn-links-note a {
+  color: var(--primary-dark);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
 /* On-demand PiP Keep-Alive (Plan B) */
 .pip-keepalive-wrap {
   margin-top: 10px;

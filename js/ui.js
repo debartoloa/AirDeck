@@ -5,12 +5,11 @@
 import { APP_VERSION, buildRoomUrl, detectDeviceProfile, formatBytes, formatSpeed, isNonSafariIOS, normalizeRoomCode } from './config.js';
 import { ConnectionState } from './fsm.js';
 import { OfflinePeer } from './offlinePeer.js';
+import { clearTurnCredentials, hasValidTurnConfig } from './storage.js';
 
 const MODE_LABELS = {
-  auto: 'Auto P2P',
-  direct: 'P2P Diretto',
-  relay: 'Cloud Relay',
-  offline: 'Offline'
+  direct: 'Vicino',
+  relay: 'A distanza'
 };
 
 const TX_STATUS_LABELS = {
@@ -79,6 +78,16 @@ export class AirDeckUI {
       btnJoinRoom: document.getElementById('btn-join-room'),
       joinErrorMsg: document.getElementById('join-error-msg'),
       modeGrid: document.getElementById('connection-mode-grid'),
+      remoteTurnPanel: document.getElementById('remote-turn-panel'),
+      remoteTurnMissingWarning: document.getElementById('remote-turn-missing-warning'),
+      remoteTurnDetails: document.getElementById('remote-turn-details'),
+      remoteTurnStatusPill: document.getElementById('remote-turn-status-pill'),
+      quickTurnUrl: document.getElementById('quick-turn-url'),
+      quickTurnUser: document.getElementById('quick-turn-user'),
+      quickTurnPass: document.getElementById('quick-turn-pass'),
+      btnQuickSaveTurn: document.getElementById('btn-quick-save-turn'),
+      btnQuickClearTurn: document.getElementById('btn-quick-clear-turn'),
+      quickTurnFeedback: document.getElementById('quick-turn-feedback'),
       onlinePairingLayout: document.getElementById('online-pairing-layout'),
       offlinePairingCard: document.getElementById('offline-pairing-card'),
       btnOfflineReset: document.getElementById('btn-offline-reset'),
@@ -185,6 +194,7 @@ export class AirDeckUI {
     this._initIOSBrowserBanner();
     this._bindNavigation();
     this._bindPairingControls();
+    this._bindQuickTurnControls();
     this._bindOfflineControls();
     this._bindFileControls();
     this._bindScreenControls();
@@ -331,6 +341,50 @@ export class AirDeckUI {
         this.connectionManager.reinitializeWithSettings(this.settings);
       });
     }
+  }
+
+  _bindQuickTurnControls() {
+    this.el.btnQuickSaveTurn.addEventListener('click', () => {
+      const turnUrl = this.el.quickTurnUrl.value.trim();
+      const turnUsername = this.el.quickTurnUser.value.trim();
+      const turnCredential = this.el.quickTurnPass.value.trim();
+
+      if (turnUrl && !/^turns?:.+/i.test(turnUrl)) {
+        this._showInlineFeedback(
+          this.el.quickTurnFeedback,
+          'URL TURN non valido: deve iniziare con turn: o turns:',
+          true
+        );
+        return;
+      }
+
+      this.settings = this.onSaveSettings({
+        turnUrl,
+        turnUsername,
+        turnCredential
+      });
+      this.applySettingsToUI(this.settings);
+      this.connectionManager.reinitializeWithSettings(this.settings);
+
+      const hasTurn = hasValidTurnConfig(this.settings);
+      this._showInlineFeedback(
+        this.el.quickTurnFeedback,
+        hasTurn ? 'Credenziali TURN salvate in localStorage.' : 'Configurazione TURN aggiornata (nessun URL valido).',
+        !hasTurn
+      );
+    });
+
+    this.el.btnQuickClearTurn.addEventListener('click', () => {
+      this.settings = clearTurnCredentials();
+      this.connectionManager.updateSettings(this.settings);
+      this.applySettingsToUI(this.settings);
+      this.connectionManager.reinitializeWithSettings(this.settings);
+      this._showInlineFeedback(
+        this.el.quickTurnFeedback,
+        'Credenziali TURN rimosse dal browser.',
+        false
+      );
+    });
   }
 
   _setOfflineFeedback(message, isError = false) {
@@ -718,13 +772,26 @@ export class AirDeckUI {
 
   applySettingsToUI(settings) {
     this.settings = settings;
-    this.el.modePill.textContent = MODE_LABELS[settings.connectionMode] || 'Auto P2P';
+    this.el.modePill.textContent = MODE_LABELS[settings.connectionMode] || 'Vicino';
     this.el.chunkSizePill.textContent = `Chunk ${settings.chunkSizeKb} KB`;
 
     const modeCards = Array.from(this.el.modeGrid.querySelectorAll('.select-card'));
     for (const card of modeCards) {
       card.classList.toggle('selected', card.dataset.mode === settings.connectionMode);
     }
+
+    const isRemote = settings.connectionMode === 'relay';
+    const hasTurn = hasValidTurnConfig(settings);
+    this.el.remoteTurnPanel.classList.toggle('hidden', !isRemote);
+    this.el.remoteTurnMissingWarning.classList.toggle('hidden', !(isRemote && !hasTurn));
+    this.el.remoteTurnStatusPill.textContent = hasTurn ? 'Configurato' : 'Non configurato';
+    if (isRemote && !hasTurn) {
+      this.el.remoteTurnDetails.open = true;
+    }
+
+    this.el.quickTurnUrl.value = settings.turnUrl;
+    this.el.quickTurnUser.value = settings.turnUsername;
+    this.el.quickTurnPass.value = settings.turnCredential;
 
     const isOffline = settings.connectionMode === 'offline';
     this.el.onlinePairingLayout.classList.toggle('hidden', isOffline);
