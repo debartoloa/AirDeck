@@ -121,6 +121,83 @@ When **Remote** is selected, click **Configure remote access** to manage two **i
 - **One-click switching:** when both profiles are saved, switch directly from the home bar or the modal.
 - **Log privacy:** diagnostic logs only record the active provider label (e.g., `TURN active: Cloudflare Worker`) — never usernames, passwords, or relay URLs.
 
+<details>
+<summary><strong>How to create credentials — Option 1: Cloudflare Worker (Recommended)</strong></summary>
+
+Cloudflare Realtime TURN generates short-lived ICE credentials on demand so no permanent password is ever stored in your browser.
+
+1. **Create a TURN Key in Cloudflare**
+   - Sign in to the [Cloudflare Dashboard](https://dash.cloudflare.com/).
+   - Go to **Realtime → TURN Server** and click **Create** (free tier available).
+   - Copy your **TURN Key ID** (`TURN_KEY_ID`) and **API Token** (`API_TOKEN`).
+
+2. **Create a Cloudflare Worker**
+   - Go to **Workers & Pages → Create → Create Worker**, give it a name (e.g. `airdeck-turn`), and deploy the starter code.
+   - Open your Worker's **Settings → Variables and Secrets** and add:
+     - `TURN_KEY_ID` *(Secret or Text)*
+     - `API_TOKEN` *(Secret)*
+
+3. **Paste the Worker Code**
+   - Click **Edit code**, replace the default script with the snippet below, and click **Deploy**:
+
+```js
+export default {
+  async fetch(request, env) {
+    const cors = {
+      'Access-Control-Allow-Origin': '*', // Restrict to https://<user>.github.io in production
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type',
+      'Content-Type': 'application/json'
+    };
+
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: cors });
+    }
+
+    const endpoint = `https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.API_TOKEN}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ ttl: 86400 })
+    });
+
+    const body = await res.text();
+    return new Response(body, { status: res.status, headers: cors });
+  }
+};
+```
+
+4. **Connect it in AirDeck**
+   - Copy your Worker URL (e.g. `https://airdeck-turn.<your-subdomain>.workers.dev`).
+   - In AirDeck, select **Remote → Configure remote access → Cloudflare Worker**.
+   - Paste the URL, click **Test endpoint** (expect `OK — credentials received`), then click **Save and use**.
+
+</details>
+
+<details>
+<summary><strong>How to create credentials — Option 2: Metered.ca</strong></summary>
+
+Metered.ca provides quick static TURN credentials with a free Open Relay tier — no Worker deployment needed.
+
+1. **Create an account**
+   - Sign up on [Metered.ca Open Relay](https://www.metered.ca/tools/openrelay/) and confirm your email.
+
+2. **Copy your TURN credentials**
+   - From the Metered dashboard, open the **TURN Server / Open Relay** credentials view.
+   - Note the following values:
+     - **Server URL:** `turns:a.relay.metered.ca:443?transport=tcp` *(recommended for 4G/5G and strict firewalls)*
+     - **Username:** generated username string
+     - **Credential / Password:** generated password string
+
+3. **Connect it in AirDeck**
+   - In AirDeck, select **Remote → Configure remote access → Metered.ca**.
+   - Verify the **TURN Server URL**, paste your **Username** and **Credential / Password**, and click **Save and use**.
+
+</details>
+
 > **Note on Offline Direct Mode:** `js/offlinePeer.js` (100% server-less manual SDP/QR handshake over hotspot) remains included and covered by unit tests, while kept hidden from the main pairing view to keep the UX streamlined.
 
 ---
