@@ -1,108 +1,204 @@
-# AirDeck (`v0.10.0`)
+<div align="center">
 
-**AirDeck** è una **Progressive Web App (PWA)** multipiattaforma (Android, iOS, Windows, macOS, Linux, ChromeOS) progettata per il **trasferimento file bidirezionale**, gli **appunti condivisi** e lo **screen mirroring** tra dispositivi tramite **WebRTC**.
+<img src="./assets/icons/icon-192.png" alt="AirDeck Logo" width="96" height="96" />
 
-Zero build step, zero framework pesanti: puro HTML5, CSS3 e Vanilla ES6+ Modules, pronto per essere installato su desktop e mobile o servito direttamente da **GitHub Pages**.
+# AirDeck
 
-🌐 **Demo Live:** [https://debartoloa.github.io/AirDeck/](https://debartoloa.github.io/AirDeck/)
+**Cross-platform WebRTC PWA for instant P2P file transfer, shared clipboard, and 1-click fullscreen screen mirroring.**
+
+*Zero build step · Zero frameworks · Pure HTML5, CSS3 & Vanilla ES6+ Modules*
+
+<p>
+  <a href="https://debartoloa.github.io/AirDeck/"><img src="https://img.shields.io/badge/Live_Demo-GitHub_Pages-2563eb?style=for-the-badge&logo=github&logoColor=white" alt="Live Demo" /></a>
+  <img src="https://img.shields.io/badge/version-v0.10.0-0ea5e9?style=for-the-badge" alt="Version v0.10.0" />
+  <img src="https://img.shields.io/badge/PWA-Zero--Build-16a34a?style=for-the-badge&logo=pwa&logoColor=white" alt="Zero-Build PWA" />
+  <img src="https://img.shields.io/badge/WebRTC-P2P_%2F_TURN-6366f1?style=for-the-badge&logo=webrtc&logoColor=white" alt="WebRTC" />
+  <img src="https://img.shields.io/badge/tests-27%2F27_passing-16a34a?style=for-the-badge" alt="27/27 Tests Passing" />
+  <a href="./THIRD_PARTY_LICENSES.md"><img src="https://img.shields.io/badge/license-MIT-475569?style=for-the-badge" alt="MIT License" /></a>
+</p>
+
+<p>
+  <a href="#-live-demo--screenshots">Screenshots</a> ·
+  <a href="#-key-features">Features</a> ·
+  <a href="#-architecture-at-a-glance">Architecture</a> ·
+  <a href="#-connection-modes--turn">Connection Modes</a> ·
+  <a href="#-quick-start">Quick Start</a> ·
+  <a href="#-cli-test-suite">Tests</a>
+</p>
+
+</div>
 
 ---
 
-## Funzionalità Principali
+## Live Demo & Screenshots
 
-- **Accoppiamento Rapido (Pairing):** genera automaticamente un codice stanza breve di 6 caratteri e un QR Code SVG con link diretto `?room=XXXXXX`. Supporta anche ingresso manuale del codice e condivisione nativa.
-- **Autocontrollo nuove versioni:** il Service Worker verifica automaticamente gli aggiornamenti all'avvio, al rientro in primo piano (`visibilitychange`) e ogni 30 minuti (`reg.update()` + confronto `CACHE_NAME`), mostrando un banner non bloccante **"Nuova versione disponibile — Aggiorna ora"** e un pulsante manuale **"Verifica aggiornamenti"** nella scheda **Tecnico**.
-- **UI semplificata a 2 modalità di connessione (`ConnectionManager`):**
-  - **Vicino** (*Stesso Wi-Fi o Hotspot*): WebRTC P2P diretto / STUN standard pronto all'uso senza alcuna configurazione.
-  - **A distanza** (*Reti diverse o 4G/5G*): riga compatta con badge di stato e pulsante **`Configura accesso remoto`** che apre il **modale TURN** con **2 profili indipendenti** in `localStorage`: **Cloudflare Worker** (recupero automatico con pulsante *Testa endpoint* e fallback) e **Metered.ca**, switching rapido con un clic e nessun log in chiaro delle credenziali.
-- **Trasferimento File Bidirezionale:**
-  - `RTCDataChannel` affidabile e ordinato con **chunking configurabile (16 / 32 / 64 KB)** e **backpressure** (`bufferedAmount` + `bufferedAmountLowThreshold`).
-  - Coda multi-file con Drag & Drop (desktop) e selezione multipla (mobile).
-  - Barra di avanzamento in tempo reale con percentuale, velocità (`MB/s`), annullamento, download automatico opzionale e pulsante manuale.
-  - Invio rapido di **testo e link** (appunti condivisi) con cronologia di sessione.
-- **Screen Mirroring (Unidirezionale con cambio ruolo):**
-  - Acquisizione schermo via `getDisplayMedia()` con audio di sistema opzionale.
-  - Player dedicato con **Schermo Intero con un click** (click diretto sul video o pulsante flottante `Tutto schermo` / `Esci` con fallback WebKit/iOS e modalità adattiva) e **Picture-in-Picture**.
-  - Rilevazione automatica limiti mobile e browser iOS: se aperto su iPhone/iPad con un browser diverso da Safari (`CriOS`, `FxiOS`, `EdgiOS`, `OPiOS`, `DuckDuckGo`, `Brave` / `navigator.brave`), mostra un banner non bloccante con pulsante **Copia link** (incluso `?room=...`) e **Chiudi**, loggando l'ambiente nel pannello **Tecnico**. Quando la condivisione è attiva sul mittente, supporta **Keep-Alive VoIP via Microfono** (attivo di default su iOS/iPadOS con audio muto di default e pulsante Mute/Unmute sul PC), **Piano B PiP Keep-Alive** (pillola compatta 160x32 → `captureStream(15)` → Picture-in-Picture), **Screen Wake Lock** e tolleranza di **3 secondi** sugli stati ICE al rientro in primo piano.
-- **Pannello Diagnostico (Modalità Tecnico):**
-  - Stato FSM e ICE/WebRTC live, tipo di trasporto rilevato (`P2P Locale`, `P2P Diretto`, `Cloud Relay`), latenza RTT, candidati e traffico TX/RX.
-  - Log degli eventi in tempo reale (copiabile/pulibile).
-  - Impostazioni complete per nome dispositivo, chunk size, signaling custom, STUN/TURN, auto-download e **Screen Wake Lock**.
+> **Open AirDeck directly in your browser:** **[https://debartoloa.github.io/AirDeck/](https://debartoloa.github.io/AirDeck/)**  
+> Works on Android, iOS/iPadOS, Windows, macOS, Linux, and ChromeOS. Install it as a standalone app from the in-app **Install App** button.
+
+<table>
+  <tr>
+    <th align="center">Desktop View (Wide)</th>
+    <th align="center">Mobile View (Narrow)</th>
+  </tr>
+  <tr>
+    <td align="center" width="68%">
+      <img src="./assets/img/screenshot-wide.png" alt="AirDeck Desktop Interface" width="100%" />
+    </td>
+    <td align="center" width="32%">
+      <img src="./assets/img/screenshot-narrow.png" alt="AirDeck Mobile Interface" width="220" />
+    </td>
+  </tr>
+</table>
 
 ---
 
-## Struttura del Repository
+## Key Features
+
+| Area | Capabilities |
+| :--- | :--- |
+| **Instant Pairing** | Auto-generated 6-character room code, crisp inline **SVG QR Code**, direct shareable URL (`?room=XXXXXX`), manual code join, and Web Share API support. |
+| **Bidirectional File Transfer** | Reliable, ordered `RTCDataChannel` with configurable **16 / 32 / 64 KB** binary chunking, strict **backpressure** (`bufferedAmountLowThreshold = 256 KB`), drag & drop multi-file queue, live progress/speed (`MB/s`), cancel support, and optional auto-download. |
+| **Shared Clipboard** | Send text snippets, notes, and links instantly in both directions with a session history and 1-click copy. |
+| **Screen Mirroring** | Unidirectional `getDisplayMedia()` streaming with seamless role swap (`screen-takeover`), optional system audio, **Picture-in-Picture**, and **1-click fullscreen** (click directly on the video or the floating **Fullscreen / Exit** overlay button) with WebKit, iOS `<video>`, and adaptive CSS pseudo-fullscreen fallback. |
+| **iOS Background Resilience** | Automatic detection of non-Safari iOS browsers (`WKWebView`), optional **VoIP Microphone Keep-Alive**, on-demand **160x32 PiP Keep-Alive** canvas pill, **Screen Wake Lock**, signaling backoff retries (`1s / 2s / 4s / 8s`), and a **3-second ICE freeze tolerance**. |
+| **Auto-Updating PWA** | Network-First Service Worker (`airdeck-v0.10.0`) with isolated `/AirDeck/` scope, full offline app-shell precache, automatic update checks (on load, `visibilitychange`, and every 30 min), non-blocking **Update Available** banner, and manual check button. |
+| **Technical Diagnostics** | Live FSM & ICE state readout, detected transport type (`P2P Local`, `P2P Direct`, `Cloud Relay`), RTT latency, ICE candidates, TX/RX byte counters, timestamped event log (copy/clear), and custom signaling/STUN/TURN settings. |
+
+---
+
+## Architecture at a Glance
+
+```mermaid
+flowchart LR
+    subgraph DeviceA["Device A (Host)"]
+        UI_A["Vanilla UI + QR"]
+        CM_A["ConnectionManager\n+ ConnectionFSM"]
+        TM_A["TransferManager\n(8B header + backpressure)"]
+        SM_A["ScreenManager\n(Mirroring + 1-Click FS)"]
+    end
+
+    subgraph Infra["Signaling & NAT Traversal"]
+        SIG["PeerJS Signaling\n(Cloud or Self-Hosted)"]
+        STUN["Cloudflare / Google STUN"]
+        TURN["Optional User TURN\n(Cloudflare Worker / Metered.ca)"]
+    end
+
+    subgraph DeviceB["Device B (Guest)"]
+        UI_B["Vanilla UI + QR"]
+        CM_B["ConnectionManager\n+ ConnectionFSM"]
+        TM_B["TransferManager"]
+        SM_B["ScreenManager"]
+    end
+
+    CM_A <-->|"SDP / ICE"| SIG <-->|"SDP / ICE"| CM_B
+    CM_A -.-> STUN -.-> CM_B
+    TM_A <==>|"RTCDataChannel (Binary + JSON)"| TM_B
+    SM_A ==>|"MediaConnection (Video + Audio)"| SM_B
+    CM_A -.->|"Fallback on strict NAT / 4G/5G"| TURN -.-> CM_B
+```
+
+> For the complete state machine diagram, binary chunk packet layout, Keep-Alive pipeline, and Service Worker update flow, see **[`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md)**.
+
+---
+
+## Connection Modes & TURN
+
+AirDeck keeps the pairing screen focused on **two clear connection modes**:
+
+| Mode | Best For | Transport Behavior |
+| :--- | :--- | :--- |
+| **Nearby** *(default)* | Same Wi-Fi, LAN, or Hotspot | Direct WebRTC P2P using free default STUN (`stun:stun.cloudflare.com:3478` + Google STUN redundancy). Zero configuration required. |
+| **Remote** | Different networks, 4G/5G, or strict firewalls | Uses WebRTC with your own TURN credentials stored locally in `localStorage`. Falls back to direct P2P with a clear warning if no TURN profile is configured. |
+
+### Multi-Provider TURN Modal (Privacy-First)
+
+When **Remote** is selected, click **Configure remote access** to manage two **independent** profiles saved strictly in your browser (`localStorage`):
+
+1. **Cloudflare Worker** — Fetches short-lived ICE credentials dynamically at connection time (`data.iceServers ?? data`), deduplicates STUN entries, includes a **Test endpoint** button, and falls back gracefully if unreachable.
+2. **Metered.ca** — Standard `turns:a.relay.metered.ca:443?transport=tcp` profile with username/password fields.
+
+- **Zero hardcoded secrets:** no TURN credentials are shipped in the repository.
+- **One-click switching:** when both profiles are saved, switch directly from the home bar or the modal.
+- **Log privacy:** diagnostic logs only record the active provider label (e.g., `TURN active: Cloudflare Worker`) — never usernames, passwords, or relay URLs.
+
+> **Note on Offline Direct Mode:** `js/offlinePeer.js` (100% server-less manual SDP/QR handshake over hotspot) remains included and covered by unit tests, while kept hidden from the main pairing view to keep the UX streamlined.
+
+---
+
+## Project Structure
 
 ```text
 AirDeck/
-├── index.html                  # Shell PWA + meta iOS standalone + Base64 apple-touch-icon
-├── manifest.json               # Web App Manifest (icone PNG any/maskable + screenshot)
-├── sw.js                       # Service Worker Network-First con fallback cache
-├── .nojekyll                   # Abilita la distribuzione di .well-known/ su GitHub Pages
-├── .well-known/assetlinks.json # Predisposizione Android TWA
+├── index.html                  # PWA shell, iOS standalone meta, inline Base64 apple-touch-icon
+├── manifest.json               # Web App Manifest (isolated /AirDeck/ scope, PNG icons + screenshots)
+├── sw.js                       # Network-First Service Worker (airdeck-v0.10.0) with offline precache
+├── .nojekyll                   # Enables serving .well-known/ on GitHub Pages
+├── .well-known/assetlinks.json # Android TWA Digital Asset Links placeholder
 ├── css/
-│   └── style.css               # Design system 3-livelli + layout iOS-safe
+│   └── style.css               # 3-level semantic design system & iOS-safe layout
 ├── js/
-│   ├── app.js                  # Bootstrap PWA, SW, routing ?room=XXXXXX
-│   ├── config.js               # Costanti, APP_VERSION, helper puri
-│   ├── storage.js              # Persistenza localStorage con fallback in memoria
-│   ├── fsm.js                  # ConnectionFSM & DiagnosticLogger
-│   ├── wakeLock.js             # Screen Wake Lock con riattivazione automatica
-│   ├── offlinePeer.js          # OfflinePeer (RTCPeerConnection iceServers:[] + gzip SDP)
-│   ├── connection.js           # ConnectionManager (ibrido P2P / TURN Relay / Offline)
-│   ├── transfer.js             # TransferManager (chunking, backpressure, clipboard)
-│   ├── screen.js               # ScreenManager (mirroring, takeover, Fullscreen/PiP)
-│   └── ui.js                   # Controller DOM, QR SVG e pannello diagnostico
+│   ├── app.js                  # App bootstrap, SW registration & automatic update controller
+│   ├── config.js               # Constants, APP_VERSION, STUN defaults & pure utility helpers
+│   ├── storage.js              # localStorage persistence (settings + multi-provider TURN profiles)
+│   ├── fsm.js                  # Explicit ConnectionFSM & DiagnosticLogger ring buffer
+│   ├── wakeLock.js             # Screen Wake Lock with visibilitychange re-acquisition
+│   ├── offlinePeer.js          # Server-less RTCPeerConnection (iceServers: [] + gzip SDP)
+│   ├── connection.js           # ConnectionManager (Nearby / Remote TURN / Signaling backoff)
+│   ├── transfer.js             # TransferManager (8B binary framing, backpressure, clipboard)
+│   ├── screen.js               # ScreenManager (mirroring, 1-click FS, PiP/VoIP keep-alive)
+│   └── ui.js                   # DOM controller, SVG QR renderer & Technical diagnostics panel
 ├── assets/
 │   ├── icons/                  # icon.svg, icon-192.png, icon-512.png, apple-touch-icon.png
-│   └── img/                    # screenshot-narrow.png, screenshot-wide.png
+│   └── img/                    # screenshot-wide.png, screenshot-narrow.png
 ├── docs/
-│   └── ARCHITECTURE.md         # Diagramma FSM, protocollo binario e note architetturali
+│   └── ARCHITECTURE.md         # FSM diagram, wire protocol, mirroring & PWA update internals
 ├── tests/
-│   ├── README.md               # Guida ai test automatici CLI
-│   ├── unit_tests.mjs          # Unit test ES modules (Node.js)
-│   └── run_all.sh              # Runner completo integrità PWA, sintassi, CDN e server
-├── start.bat                   # Avvio rapido server locale su Windows
-├── start.sh                    # Avvio rapido server locale su Linux / macOS
-├── THIRD_PARTY_LICENSES.md     # Attribuzioni open-source (PeerJS, qrcode-generator)
-├── CHANGELOG.md                # Cronologia modifiche (Keep a Changelog)
-└── README.md
+│   ├── README.md               # CLI test suite documentation
+│   ├── unit_tests.mjs          # Node.js ES module unit tests (27 tests)
+│   └── run_all.sh              # End-to-end static, syntax, CDN & HTTP smoke test runner
+├── start.bat                   # Local dev server launcher (Windows)
+├── start.sh                    # Local dev server launcher (Linux / macOS)
+├── THIRD_PARTY_LICENSES.md     # Open-source license attributions (MIT)
+└── CHANGELOG.md                # Release history (Keep a Changelog / SemVer)
 ```
 
 ---
 
-## Avvio Locale
+## Quick Start
 
-- **Windows:** doppio clic su `start.bat` (avvia Python HTTP server su `http://localhost:8080/` e chiede se aprire il browser).
+No build tools or `npm install` are required. Serve the repository over HTTP/HTTPS locally:
+
+- **Windows:** double-click `start.bat` (starts Python HTTP server on `http://localhost:8080/` and prompts to open the browser).
 - **Linux / macOS:**
   ```bash
   chmod +x start.sh
   ./start.sh
   ```
 
-> **Nota HTTPS:** Service Worker, Wake Lock e `getDisplayMedia()` richiedono un *Secure Context* (`https://` oppure `http://localhost`).
+> **Secure Context Notice:** Service Worker registration, Screen Wake Lock, and `getDisplayMedia()` require `https://` or `http://localhost`.
+
+### Custom PeerServer Signaling
+
+Open the **Technical** tab to switch signaling from the default PeerJS Cloud server to your own **PeerServer** instance (`ws://` or `wss://`) by setting host, port, path (`/peerjs`), and TLS.
 
 ---
 
-## Server TURN & Signaling Personalizzati
+## CLI Test Suite
 
-Apri la scheda **Tecnico** per configurare:
-- **Server Signaling:** imposta *Personalizzato (WS / WSS)* con host, porta, path (`/peerjs`) e TLS per usare la tua istanza PeerServer locale o self-hosted.
-- **Server TURN:** inserisci URL (`turn:...` o `turns:...`), username e credenziale (es. Coturn self-hosted o servizio TURN cloud). In modalità **Auto**, AirDeck userà il Relay automaticamente se il collegamento diretto P2P fallisce.
-
----
-
-## Test Automatici CLI
+Run the full automated verification suite from the repository root:
 
 ```bash
 chmod +x tests/run_all.sh
 ./tests/run_all.sh
 ```
 
-Verifica integrità file PWA, validità JSON/manifest, allineamento versione `0.9.1`, sintassi JS (`node --check`), unit test ES modules (`node tests/unit_tests.mjs`), raggiungibilità CDN e servibilità HTTP locale.
+The runner checks required PWA files, `manifest.json` & `.well-known/assetlinks.json` compliance, inline Base64 `apple-touch-icon`, `v0.10.0` version alignment, `node --check` syntax on all JS files, all **27 unit tests**, CDN HTTP 200 reachability, and local HTTP smoke routes. See **[`tests/README.md`](./tests/README.md)** for details.
 
 ---
 
-## Licenze
+## Documentation & License
 
-Le dipendenze esterne via CDN (`PeerJS 1.5.5` e `qrcode-generator 1.4.4`) sono distribuite sotto licenza **MIT**. Vedi [`THIRD_PARTY_LICENSES.md`](./THIRD_PARTY_LICENSES.md).
+- **[Architecture Guide](./docs/ARCHITECTURE.md)** — FSM lifecycle, wire protocol, mirroring keep-alive & fullscreen fallback, PWA update flow.
+- **[CLI Test Suite](./tests/README.md)** — Verification checks and unit test coverage.
+- **[Changelog](./CHANGELOG.md)** — Full version history following *Keep a Changelog* and *SemVer*.
+- **[Third-Party Licenses](./THIRD_PARTY_LICENSES.md)** — External CDN dependencies (`PeerJS 1.5.5` and `qrcode-generator 1.4.4`), both **MIT-licensed**.

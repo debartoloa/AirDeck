@@ -1,28 +1,27 @@
-# Licenze di Terze Parti (Third-Party Licenses)
+# Third-Party Licenses
 
-AirDeck integra esclusivamente librerie open-source con licenza permissiva **MIT**, caricate via CDN jsDelivr.
+AirDeck uses only permissive **MIT-licensed** open-source dependencies, loaded via the jsDelivr CDN with best-effort Service Worker offline caching.
+
+| Package | Version | Purpose | License | Repository |
+| :--- | :--- | :--- | :--- | :--- |
+| **PeerJS** | `1.5.5` | WebRTC P2P abstraction (`DataChannel` + media streams) & signaling client | MIT | [peers/peerjs](https://github.com/peers/peerjs) |
+| **qrcode-generator** | `1.4.4` | Client-side vector SVG QR code generation | MIT | [kazuhikoarase/qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) |
 
 ---
 
 ## 1. PeerJS (`peerjs@1.5.5`)
-- **Scopo:** astrazione WebRTC P2P (`DataChannel` + media stream) e client di signaling.
-- **Repository:** https://github.com/peers/peerjs
 - **CDN:** `https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js`
-- **Licenza:** MIT License
 - **Copyright:** © 2013 Michelle Bu and Eric Zhang (and PeerJS contributors)
-
----
+- **License:** MIT License
 
 ## 2. qrcode-generator (`qrcode-generator@1.4.4`)
-- **Scopo:** generazione client-side di QR Code in formato SVG vettoriale.
-- **Repository:** https://github.com/kazuhikoarase/qrcode-generator
 - **CDN:** `https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js`
-- **Licenza:** MIT License
 - **Copyright:** © 2009 Kazuhiko Arase
+- **License:** MIT License
 
 ---
 
-## Testo Licenza MIT
+## MIT License Text
 
 ```text
 Permission is hereby granted, free of charge, to any person obtaining a copy

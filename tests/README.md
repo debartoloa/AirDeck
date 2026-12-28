@@ -1,22 +1,30 @@
-# Test Suite CLI — AirDeck
+# CLI Test Suite — AirDeck
 
-Questa cartella contiene la verifica automatica da riga di comando di **AirDeck**:
+This directory contains the automated command-line verification suite for **AirDeck** (`v0.10.0`):
 
-- `unit_tests.mjs`: test unitari in ES Modules (Node.js) per codici stanza, framing binario chunk, `ConnectionFSM`, `DiagnosticLogger`, validazione TURN e formattazione velocità/dimensioni.
-- `run_all.sh`: runner unico che esegue:
-  1. Controllo presenza di tutti i file PWA richiesti.
-  2. Validazione `manifest.json` e `.well-known/assetlinks.json` (solo PNG, `any`/`maskable` separati, percorsi relativi `./` compatibili con GitHub Pages).
-  3. Verifica presenza `apple-touch-icon` inline Base64 e coerenza versione `0.1.0`.
-  4. Controllo sintattico `node --check` su tutti i file JS e su `sw.js`.
-  5. Esecuzione di `unit_tests.mjs`.
-  6. Verifica HTTP 200 degli script CDN (`peerjs@1.5.5`, `qrcode-generator@1.4.4`).
-  7. Smoke test con server HTTP locale temporaneo su tutte le rotte principali.
+- **`unit_tests.mjs`** — Pure Node.js ES module unit tests (**27 tests**) covering:
+  - Room code generation, normalization, and validation (`config.js`).
+  - Binary 8-byte chunk packet encoding/decoding & truncation guards (`transfer.js`).
+  - `ConnectionFSM` transition rules & `DiagnosticLogger` ring buffer (`fsm.js`).
+  - `ConnectionManager` signaling backoff retries, active P2P preservation, and `OfflinePeer` integration (`connection.js`, `offlinePeer.js`).
+  - `ScreenManager` incoming call handling, VoIP stream combination, stop cleanup, 3-second ICE grace tolerance, synchronous `PipKeepAlive` toggle, and `toggleFullscreen()` native + pseudo-fullscreen fallback (`screen.js`).
+  - `isNonSafariIOS()` browser detection (`config.js`).
+  - Independent Cloudflare Worker & Metered.ca TURN profiles in `localStorage`, credential log privacy, `normalizeIceServersResponse()`, and `mergeIceServers()` deduplication (`storage.js`, `config.js`).
+  - `extractCacheVersion()` and `isNewerVersion()` SemVer update detection (`config.js`).
+- **`run_all.sh`** — Single end-to-end runner executing:
+  1. Required PWA file presence check.
+  2. `manifest.json` and `.well-known/assetlinks.json` validation (PNG-only icons, separate `any`/`maskable` entries, isolated `/AirDeck/` scope, narrow/wide screenshots).
+  3. Inline Base64 `apple-touch-icon`, `mobile-web-app-capable`, explicit SW error logging, and `v0.10.0` version alignment across project files.
+  4. JavaScript syntax verification (`node --check`) on all `js/*.js` files and `sw.js`.
+  5. Full `unit_tests.mjs` run.
+  6. CDN HTTP `200` reachability checks (`peerjs@1.5.5`, `qrcode-generator@1.4.4`).
+  7. Local Python HTTP server smoke test across core routes.
 
-## Esecuzione
+## Usage
 
 ```bash
 chmod +x tests/run_all.sh
 ./tests/run_all.sh
 ```
 
-L'output dell'ultima esecuzione viene salvato in `tests/output/last_run.log` (escluso da Git tramite `.gitignore`).
+The latest run log is written to `tests/output/last_run.log` (git-ignored via `.gitignore`).
