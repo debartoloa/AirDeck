@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import {
   APP_VERSION,
+  DEFAULT_STUN_SERVERS,
   MEDIA_ICE_GRACE_MS,
   ROOM_CODE_LENGTH,
   SIGNALING_RETRY_DELAYS_MS,
@@ -83,8 +84,10 @@ class MockPeer extends MockEmitter {
 
 console.log('Running AirDeck unit tests...');
 
-await test('APP_VERSION is valid pre-release v0.6.0', () => {
-  assert.equal(APP_VERSION, '0.6.0');
+await test('APP_VERSION is valid pre-release v0.6.1 and includes Cloudflare STUN default', () => {
+  assert.equal(APP_VERSION, '0.6.1');
+  assert.equal(DEFAULT_STUN_SERVERS.includes('stun:stun.cloudflare.com:3478'), true);
+  assert.equal(DEFAULT_STUN_SERVERS.includes('stun:stun.l.google.com:19302'), true);
   assert.equal(MEDIA_ICE_GRACE_MS, 3000);
   assert.deepEqual(Array.from(SIGNALING_RETRY_DELAYS_MS), [1000, 2000, 4000, 8000]);
 });

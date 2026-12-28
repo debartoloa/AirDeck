@@ -3,6 +3,12 @@
 Tutte le modifiche rilevanti a **AirDeck** sono documentate in questo file.
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
+## [0.6.1] - 2026-12-28
+
+### Changed
+- **Cloudflare STUN gratuito di default:** aggiunto `stun:stun.cloudflare.com:3478` come server STUN primario nella lista `DEFAULT_STUN_SERVERS` (con `stun:stun.l.google.com:19302` e `stun1.l.google.com:19302` come ridondanza secondaria, attivo sia in modalità **Vicino** che **A distanza**).
+- **Placeholder TURN TLS consigliato:** aggiornato il placeholder del campo URL Server TURN a `turns:turn.cloudflare.com:5349?transport=tcp` con nota di suggerimento per reti restrittive/4G/5G (TLS porta 5349 o 443).
+
 ## [0.6.0] - 2026-12-28
 
 ### Changed

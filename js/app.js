@@ -1,5 +1,5 @@
 /**
- * AirDeck Main Entrypoint (v0.6.0).
+ * AirDeck Main Entrypoint (v0.6.1).
  * Wires Service Worker, WakeLock, FSM, ConnectionManager, TransferManager, ScreenManager, and UI.
  */
 import { APP_VERSION, detectIOSBrowserStatus, isValidRoomCode, normalizeRoomCode } from './config.js';

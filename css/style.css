@@ -1080,6 +1080,13 @@ html, body {
   text-decoration: underline;
 }
 
+.field-hint {
+  margin: 4px 0 0;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
 /* On-demand PiP Keep-Alive (Plan B) */
 .pip-keepalive-wrap {
   margin-top: 10px;
