@@ -183,6 +183,9 @@ export class AirDeckUI {
       btnScreenShareLabel: document.getElementById('btn-screen-share-label'),
       btnScreenStop: document.getElementById('btn-screen-stop'),
       btnScreenFullscreen: document.getElementById('btn-screen-fullscreen'),
+      btnScreenFullscreenLabel: document.getElementById('btn-screen-fullscreen-label'),
+      btnScreenFsOverlay: document.getElementById('btn-screen-fs-overlay'),
+      btnScreenFsOverlayLabel: document.getElementById('btn-screen-fs-overlay-label'),
       btnScreenPip: document.getElementById('btn-screen-pip'),
       btnScreenMute: document.getElementById('btn-screen-mute'),
       btnScreenMuteLabel: document.getElementById('btn-screen-mute-label'),
@@ -793,8 +796,32 @@ export class AirDeckUI {
       this.screenManager.stopSharing(true);
     });
 
-    this.el.btnScreenFullscreen.addEventListener('click', () => {
-      this.screenManager.toggleFullscreen(this.el.screenPlayerWrap, this.el.screenVideo);
+    const handleToggleFullscreen = async () => {
+      if (!this.screenManager.getSnapshot().remoteStream) return;
+      await this.screenManager.toggleFullscreen(this.el.screenPlayerWrap, this.el.screenVideo);
+      this._syncFullscreenUI();
+    };
+
+    this.el.btnScreenFullscreen.addEventListener('click', handleToggleFullscreen);
+
+    if (this.el.btnScreenFsOverlay) {
+      this.el.btnScreenFsOverlay.addEventListener('click', (event) => {
+        event.stopPropagation();
+        handleToggleFullscreen();
+      });
+    }
+
+    this.el.screenVideo.addEventListener('click', handleToggleFullscreen);
+
+    document.addEventListener('fullscreenchange', () => this._syncFullscreenUI());
+    document.addEventListener('webkitfullscreenchange', () => this._syncFullscreenUI());
+    this.el.screenVideo.addEventListener('webkitbeginfullscreen', () => this._syncFullscreenUI());
+    this.el.screenVideo.addEventListener('webkitendfullscreen', () => this._syncFullscreenUI());
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && this.el.screenPlayerWrap.classList.contains('is-pseudo-fullscreen')) {
+        this.el.screenPlayerWrap.classList.remove('is-pseudo-fullscreen');
+        this._syncFullscreenUI();
+      }
     });
 
     this.el.btnScreenPip.addEventListener('click', () => {
@@ -815,6 +842,23 @@ export class AirDeckUI {
         this._showInlineFeedback(this.el.pipKeepAliveFeedback, 'PiP Keep-Alive attivo: puoi passare a un’altra app.', false);
       }
     });
+  }
+
+  _syncFullscreenUI() {
+    const isFs = this.screenManager.isFullscreenActive(this.el.screenPlayerWrap, this.el.screenVideo);
+    const updateBtn = (btn, labelEl, expandText, exitText) => {
+      if (!btn) return;
+      const expandIcon = btn.querySelector('.fs-icon-expand');
+      const compressIcon = btn.querySelector('.fs-icon-compress');
+      if (expandIcon) expandIcon.classList.toggle('hidden', isFs);
+      if (compressIcon) compressIcon.classList.toggle('hidden', !isFs);
+      if (labelEl) labelEl.textContent = isFs ? exitText : expandText;
+      btn.setAttribute('aria-pressed', String(isFs));
+      btn.setAttribute('aria-label', isFs ? 'Esci da tutto schermo' : 'Metti a tutto schermo');
+    };
+
+    updateBtn(this.el.btnScreenFsOverlay, this.el.btnScreenFsOverlayLabel, 'Tutto schermo', 'Esci');
+    updateBtn(this.el.btnScreenFullscreen, this.el.btnScreenFullscreenLabel, 'Schermo Intero', 'Esci da Schermo Intero');
   }
 
   _updateMuteButton() {
@@ -1404,9 +1448,17 @@ export class AirDeckUI {
     this.el.btnScreenStop.disabled = state !== 'sharing';
 
     const hasRemoteVideo = Boolean(remoteStream);
+    this.el.screenVideo.classList.toggle('is-clickable', hasRemoteVideo);
+    if (this.el.btnScreenFsOverlay) {
+      this.el.btnScreenFsOverlay.classList.toggle('hidden', !hasRemoteVideo);
+    }
+    if (!hasRemoteVideo && this.el.screenPlayerWrap.classList.contains('is-pseudo-fullscreen')) {
+      this.el.screenPlayerWrap.classList.remove('is-pseudo-fullscreen');
+    }
     this.el.btnScreenFullscreen.disabled = !hasRemoteVideo;
     this.el.btnScreenPip.disabled = !(hasRemoteVideo && document.pictureInPictureEnabled);
     this.el.btnScreenMute.disabled = !hasRemoteVideo;
+    this._syncFullscreenUI();
     this._updateMuteButton();
 
     const showPipKeepAlive = state === 'sharing' && (pipKeepAliveSupported || this.isAppleMobile);

@@ -3,6 +3,15 @@
 Tutte le modifiche rilevanti a **AirDeck** sono documentate in questo file.
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
+## [0.10.0] - 2026-12-28
+
+### Added
+- **Schermo intero (Fullscreen) con un solo click per chi guarda:**
+  - Click diretto sul video remoto (`#screen-video`) per entrare o uscire immediatamente da **Tutto schermo**.
+  - Nuovo pulsante flottante **`Tutto schermo` / `Esci`** in basso a destra dentro il player (`#btn-screen-fs-overlay`, area touch ≥ 44px, icone SVG espandi/comprimi, compatibile con `safe-area-inset-*` in fullscreen).
+  - Sincronizzazione automatica di icona e stato tra overlay e pulsante **`Schermo Intero` / `Esci da Schermo Intero`** sugli eventi `fullscreenchange`, `webkitfullscreenchange`, `webkitbeginfullscreen`/`webkitendfullscreen` e tasto `Esc`.
+  - Fallback adattivo CSS **pseudo-fullscreen** (`.is-pseudo-fullscreen`) se l'API nativa Fullscreen è bloccata o non disponibile (es. alcune WebView / iOS Standalone), con uscita automatica alla chiusura dello stream.
+
 ## [0.9.1] - 2026-12-28
 
 ### Changed

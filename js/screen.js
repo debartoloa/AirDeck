@@ -902,18 +902,95 @@ export class ScreenManager {
     this.remoteStream = null;
   }
 
-  async toggleFullscreen(containerEl, videoEl) {
-    try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-      } else if (containerEl && containerEl.requestFullscreen) {
-        await containerEl.requestFullscreen();
-      } else if (videoEl && typeof videoEl.webkitEnterFullscreen === 'function') {
-        videoEl.webkitEnterFullscreen();
-      }
-    } catch {
-      // Ignore fullscreen denial
+  isFullscreenActive(containerEl, videoEl) {
+    const fsEl = typeof document !== 'undefined'
+      ? (document.fullscreenElement || document.webkitFullscreenElement || null)
+      : null;
+    if (fsEl && (fsEl === containerEl || fsEl === videoEl)) {
+      return true;
     }
+    if (videoEl && videoEl.webkitDisplayingFullscreen) {
+      return true;
+    }
+    if (containerEl && containerEl.classList && typeof containerEl.classList.contains === 'function') {
+      return containerEl.classList.contains('is-pseudo-fullscreen');
+    }
+    return false;
+  }
+
+  async toggleFullscreen(containerEl, videoEl) {
+    const hasDoc = typeof document !== 'undefined';
+    const isPseudo = Boolean(
+      containerEl && containerEl.classList && typeof containerEl.classList.contains === 'function'
+      && containerEl.classList.contains('is-pseudo-fullscreen')
+    );
+
+    if (this.isFullscreenActive(containerEl, videoEl)) {
+      try {
+        if (isPseudo) {
+          containerEl.classList.remove('is-pseudo-fullscreen');
+          if (this.logger) this.logger.info('Screen', 'Uscita da schermo intero');
+          return false;
+        }
+        if (hasDoc && document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+          await document.exitFullscreen();
+          return false;
+        }
+        if (hasDoc && document.webkitFullscreenElement && typeof document.webkitExitFullscreen === 'function') {
+          await document.webkitExitFullscreen();
+          return false;
+        }
+        if (videoEl && videoEl.webkitDisplayingFullscreen && typeof videoEl.webkitExitFullscreen === 'function') {
+          videoEl.webkitExitFullscreen();
+          return false;
+        }
+      } catch (err) {
+        if (this.logger) {
+          this.logger.warn('Screen', 'Impossibile uscire dallo schermo intero', err?.message || String(err));
+        }
+      }
+      return this.isFullscreenActive(containerEl, videoEl);
+    }
+
+    // Prefer native Fullscreen API on the container so the overlay exit button remains visible
+    if (containerEl && typeof containerEl.requestFullscreen === 'function') {
+      try {
+        await containerEl.requestFullscreen();
+        if (this.logger) this.logger.info('Screen', 'Schermo intero attivato');
+        return true;
+      } catch {
+        // Fall through to WebKit / video / CSS pseudo-fullscreen
+      }
+    }
+
+    if (containerEl && typeof containerEl.webkitRequestFullscreen === 'function') {
+      try {
+        await containerEl.webkitRequestFullscreen();
+        if (this.logger) this.logger.info('Screen', 'Schermo intero WebKit attivato');
+        return true;
+      } catch {
+        // Fall through to iOS video fullscreen / CSS pseudo-fullscreen
+      }
+    }
+
+    if (videoEl && typeof videoEl.webkitEnterFullscreen === 'function') {
+      try {
+        videoEl.webkitEnterFullscreen();
+        if (this.logger) this.logger.info('Screen', 'Schermo intero video iOS attivato');
+        return true;
+      } catch {
+        // Fall through to CSS pseudo-fullscreen
+      }
+    }
+
+    // Always-working fallback (e.g. iOS Standalone WebView where native Fullscreen API is restricted)
+    if (containerEl && containerEl.classList && typeof containerEl.classList.add === 'function') {
+      containerEl.classList.add('is-pseudo-fullscreen');
+      if (this.logger) this.logger.info('Screen', 'Schermo intero (modalità adattiva) attivato');
+      return true;
+    }
+
+    return false;
   }
 
   async togglePiP(videoEl) {

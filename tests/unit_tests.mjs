@@ -99,8 +99,8 @@ class MockPeer extends MockEmitter {
 
 console.log('Running AirDeck unit tests...');
 
-await test('APP_VERSION is valid pre-release v0.9.1 and includes Cloudflare STUN default', () => {
-  assert.equal(APP_VERSION, '0.9.1');
+await test('APP_VERSION is valid pre-release v0.10.0 and includes Cloudflare STUN default', () => {
+  assert.equal(APP_VERSION, '0.10.0');
   assert.equal(DEFAULT_STUN_SERVERS.includes('stun:stun.cloudflare.com:3478'), true);
   assert.equal(DEFAULT_STUN_SERVERS.includes('stun:stun.l.google.com:19302'), true);
   assert.equal(MEDIA_ICE_GRACE_MS, 3000);
@@ -709,6 +709,46 @@ await test('normalizeIceServersResponse and mergeIceServers handle single object
   assert.equal(active.providerId, 'worker');
   assert.equal(active.badgeLabel, 'TURN: Cloudflare Worker');
   clearTurnCredentials();
+});
+
+await test('ScreenManager toggleFullscreen uses native requestFullscreen and falls back to pseudo-fullscreen', async () => {
+  const logger = new DiagnosticLogger(20);
+  const fakeCm = {
+    isConnected: () => true,
+    getRemotePeerId: () => 'airdeck-room-A7K9M2',
+    sendControl: () => true
+  };
+  const sm = new ScreenManager({ connectionManager: fakeCm, logger });
+
+  const classes = new Set();
+  const classList = {
+    add: (c) => classes.add(c),
+    remove: (c) => classes.delete(c),
+    contains: (c) => classes.has(c)
+  };
+
+  // Fallback path (no native Fullscreen API)
+  const fallbackContainer = { classList };
+  assert.equal(sm.isFullscreenActive(fallbackContainer, {}), false);
+  const entered = await sm.toggleFullscreen(fallbackContainer, {});
+  assert.equal(entered, true);
+  assert.equal(classes.has('is-pseudo-fullscreen'), true);
+  assert.equal(sm.isFullscreenActive(fallbackContainer, {}), true);
+
+  const exited = await sm.toggleFullscreen(fallbackContainer, {});
+  assert.equal(exited, false);
+  assert.equal(classes.has('is-pseudo-fullscreen'), false);
+
+  // Native requestFullscreen path
+  let requested = false;
+  const nativeContainer = {
+    classList,
+    requestFullscreen: async () => { requested = true; }
+  };
+  const nativeEntered = await sm.toggleFullscreen(nativeContainer, {});
+  assert.equal(requested, true);
+  assert.equal(nativeEntered, true);
+  sm.destroy();
 });
 
 console.log(`All ${passed} unit tests passed.`);

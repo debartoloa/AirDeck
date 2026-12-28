@@ -902,6 +902,77 @@ html, body {
   background: #0f172a;
 }
 
+.screen-video.is-clickable {
+  cursor: pointer;
+}
+
+.player-fs-overlay {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(15, 23, 42, 0.76);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.player-fs-overlay:hover {
+  background: rgba(15, 23, 42, 0.92);
+  border-color: rgba(255, 255, 255, 0.45);
+  transform: translateY(-1px);
+}
+
+.player-fs-overlay:active {
+  transform: scale(0.97);
+}
+
+/* Native Fullscreen & CSS Pseudo-Fullscreen fallback (scoped to player only) */
+.player-wrap:fullscreen,
+.player-wrap:-webkit-full-screen,
+.player-wrap.is-pseudo-fullscreen {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  aspect-ratio: auto;
+  border-radius: 0;
+  background: #000000;
+}
+
+.player-wrap.is-pseudo-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+}
+
+.player-wrap:fullscreen .screen-video,
+.player-wrap:-webkit-full-screen .screen-video,
+.player-wrap.is-pseudo-fullscreen .screen-video {
+  background: #000000;
+}
+
+.player-wrap:fullscreen .player-fs-overlay,
+.player-wrap:-webkit-full-screen .player-fs-overlay,
+.player-wrap.is-pseudo-fullscreen .player-fs-overlay {
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+}
+
 .screen-placeholder {
   position: absolute;
   inset: 0;
