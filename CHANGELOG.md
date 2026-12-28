@@ -3,6 +3,11 @@
 Tutte le modifiche rilevanti a **AirDeck** sono documentate in questo file.
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
+## [0.9.1] - 2026-12-28
+
+### Changed
+- **Modale TURN semplificato a 2 soli tab:** rinominato `"Automatico (Worker)"` in **`"Cloudflare Worker"`** (badge **`TURN: Cloudflare Worker`**) e rimosso il tab manuale ridondante `"Cloudflare"`, lasciando solo **Cloudflare Worker** e **Metered.ca** in griglia simmetrica.
+
 ## [0.9.0] - 2026-12-28
 
 ### Added

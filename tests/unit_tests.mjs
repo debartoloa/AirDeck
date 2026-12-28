@@ -99,8 +99,8 @@ class MockPeer extends MockEmitter {
 
 console.log('Running AirDeck unit tests...');
 
-await test('APP_VERSION is valid pre-release v0.9.0 and includes Cloudflare STUN default', () => {
-  assert.equal(APP_VERSION, '0.9.0');
+await test('APP_VERSION is valid pre-release v0.9.1 and includes Cloudflare STUN default', () => {
+  assert.equal(APP_VERSION, '0.9.1');
   assert.equal(DEFAULT_STUN_SERVERS.includes('stun:stun.cloudflare.com:3478'), true);
   assert.equal(DEFAULT_STUN_SERVERS.includes('stun:stun.l.google.com:19302'), true);
   assert.equal(MEDIA_ICE_GRACE_MS, 3000);
@@ -607,9 +607,9 @@ await test('ConnectionManager logs only TURN provider label without leaking cred
   const fsm = new ConnectionFSM(logger);
   const secretPass = 'super-secret-turn-pass-123';
 
-  saveTurnProfile('cloudflare', {
-    url: 'turns:turn.cloudflare.com:5349?transport=tcp',
-    username: 'cf-alice',
+  saveTurnProfile('metered', {
+    url: 'turns:a.relay.metered.ca:443?transport=tcp',
+    username: 'm-alice',
     credential: secretPass
   }, true);
 
@@ -628,43 +628,39 @@ await test('ConnectionManager logs only TURN provider label without leaking cred
   assert.equal(policy.hasTurn, true);
 
   const logText = logger.exportText();
-  assert.equal(logText.includes('TURN attivo: Cloudflare'), true);
+  assert.equal(logText.includes('TURN attivo: Metered.ca'), true);
   assert.equal(logText.includes(secretPass), false);
-  assert.equal(logText.includes('cf-alice'), false);
-  assert.equal(logText.includes('turn.cloudflare.com'), false);
+  assert.equal(logText.includes('m-alice'), false);
+  assert.equal(logText.includes('a.relay.metered.ca'), false);
   cm.destroy();
   clearTurnCredentials();
 });
 
-await test('storage manages independent Metered.ca and Cloudflare TURN profiles', () => {
+await test('storage manages independent Cloudflare Worker and Metered.ca TURN profiles', () => {
   clearTurnCredentials();
+  saveWorkerUrl('https://airdeck-turn.debartoloa.workers.dev', true);
   saveTurnProfile('metered', {
     url: 'turns:a.relay.metered.ca:443?transport=tcp',
     username: 'm-user',
     credential: 'm-pass'
-  }, true);
-  saveTurnProfile('cloudflare', {
-    url: 'turns:turn.cloudflare.com:5349?transport=tcp',
-    username: 'cf-user',
-    credential: 'cf-pass'
   }, false);
 
   let state = loadTurnState();
+  assert.equal(state.configured.worker, true);
   assert.equal(state.configured.metered, true);
-  assert.equal(state.configured.cloudflare, true);
+  assert.equal(state.active, 'worker');
+  assert.equal(getActiveTurnConfig().label, 'Cloudflare Worker');
+
+  // Switch active provider with one click
+  state = setActiveTurnProvider('metered');
   assert.equal(state.active, 'metered');
   assert.equal(getActiveTurnConfig().label, 'Metered.ca');
 
-  // Switch active provider with one click
-  state = setActiveTurnProvider('cloudflare');
-  assert.equal(state.active, 'cloudflare');
-  assert.equal(getActiveTurnConfig().label, 'Cloudflare');
-
   // Deleting active falls back cleanly to the other saved profile
-  state = deleteTurnProfile('cloudflare');
-  assert.equal(state.configured.cloudflare, false);
-  assert.equal(state.configured.metered, true);
-  assert.equal(state.active, 'metered');
+  state = deleteTurnProfile('metered');
+  assert.equal(state.configured.metered, false);
+  assert.equal(state.configured.worker, true);
+  assert.equal(state.active, 'worker');
 
   clearTurnCredentials();
 });
@@ -711,7 +707,7 @@ await test('normalizeIceServersResponse and mergeIceServers handle single object
   saveWorkerUrl('https://airdeck-turn.debartoloa.workers.dev', true);
   const active = getActiveTurnConfig();
   assert.equal(active.providerId, 'worker');
-  assert.equal(active.badgeLabel, 'TURN: Automatico (Worker)');
+  assert.equal(active.badgeLabel, 'TURN: Cloudflare Worker');
   clearTurnCredentials();
 });
 

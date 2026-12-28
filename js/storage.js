@@ -12,8 +12,8 @@ const TURN_ACTIVE_KEY = 'airdeck_turn_active';
 export const TURN_PROVIDERS = Object.freeze({
   worker: Object.freeze({
     id: 'worker',
-    label: 'Automatico (Worker)',
-    badgeLabel: 'TURN: Automatico (Worker)',
+    label: 'Cloudflare Worker',
+    badgeLabel: 'TURN: Cloudflare Worker',
     defaultUrl: 'https://airdeck-turn.debartoloa.workers.dev',
     docsUrl: 'https://developers.cloudflare.com/realtime/turn/'
   }),
@@ -23,13 +23,6 @@ export const TURN_PROVIDERS = Object.freeze({
     badgeLabel: 'Attivo: Metered.ca',
     defaultUrl: 'turns:a.relay.metered.ca:443?transport=tcp',
     docsUrl: 'https://www.metered.ca/tools/openrelay/'
-  }),
-  cloudflare: Object.freeze({
-    id: 'cloudflare',
-    label: 'Cloudflare',
-    badgeLabel: 'Attivo: Cloudflare',
-    defaultUrl: 'turns:turn.cloudflare.com:5349?transport=tcp',
-    docsUrl: 'https://developers.cloudflare.com/realtime/turn/'
   })
 });
 
@@ -192,14 +185,12 @@ function migrateLegacyTurnIfNeeded(profiles, active) {
 function pickFallbackProvider(profiles) {
   if (isValidWorkerUrl(profiles.workerUrl)) return 'worker';
   if (isProfileConfigured(profiles.metered)) return 'metered';
-  if (isProfileConfigured(profiles.cloudflare)) return 'cloudflare';
   return null;
 }
 
 function isProviderConfigured(profiles, providerId) {
   if (providerId === 'worker') return isValidWorkerUrl(profiles.workerUrl);
   if (providerId === 'metered') return isProfileConfigured(profiles.metered);
-  if (providerId === 'cloudflare') return isProfileConfigured(profiles.cloudflare);
   return false;
 }
 
@@ -235,7 +226,7 @@ export function loadTurnState() {
   }
 
   const rawActive = readStorageItem(TURN_ACTIVE_KEY) ?? memoryTurnActive;
-  if (rawActive === 'worker' || rawActive === 'metered' || rawActive === 'cloudflare') {
+  if (rawActive === 'worker' || rawActive === 'metered') {
     active = rawActive;
   }
 
@@ -255,8 +246,7 @@ export function loadTurnState() {
     active,
     configured: {
       worker: isValidWorkerUrl(profiles.workerUrl),
-      metered: isProfileConfigured(profiles.metered),
-      cloudflare: isProfileConfigured(profiles.cloudflare)
+      metered: isProfileConfigured(profiles.metered)
     }
   };
 }
@@ -372,12 +362,12 @@ export function getActiveTurnConfig(fallbackSettings = null) {
       workerUrl: state.profiles.workerUrl
     };
   }
-  if (state.active && isProfileConfigured(state.profiles[state.active])) {
-    const profile = state.profiles[state.active];
+  if (state.active === 'metered' && isProfileConfigured(state.profiles.metered)) {
+    const profile = state.profiles.metered;
     return {
-      providerId: state.active,
-      label: TURN_PROVIDERS[state.active].label,
-      badgeLabel: TURN_PROVIDERS[state.active].badgeLabel,
+      providerId: 'metered',
+      label: TURN_PROVIDERS.metered.label,
+      badgeLabel: TURN_PROVIDERS.metered.badgeLabel,
       url: profile.url,
       username: profile.username,
       credential: profile.credential
@@ -386,11 +376,10 @@ export function getActiveTurnConfig(fallbackSettings = null) {
 
   if (fallbackSettings && /^turns?:.+/i.test(String(fallbackSettings.turnUrl || '').trim())) {
     const url = String(fallbackSettings.turnUrl).trim();
-    const providerId = /cloudflare/i.test(url) ? 'cloudflare' : 'metered';
     return {
-      providerId,
-      label: TURN_PROVIDERS[providerId].label,
-      badgeLabel: TURN_PROVIDERS[providerId].badgeLabel,
+      providerId: 'metered',
+      label: TURN_PROVIDERS.metered.label,
+      badgeLabel: TURN_PROVIDERS.metered.badgeLabel,
       url,
       username: String(fallbackSettings.turnUsername || '').trim(),
       credential: String(fallbackSettings.turnCredential || '').trim()
@@ -400,20 +389,18 @@ export function getActiveTurnConfig(fallbackSettings = null) {
 }
 
 /**
- * Returns the first configured manual TURN profile (used as fallback when Worker fetch fails).
+ * Returns the configured manual TURN profile (Metered.ca) as fallback when Worker fetch fails.
  */
 export function getFallbackManualTurnConfig() {
   const state = loadTurnState();
-  for (const id of ['cloudflare', 'metered']) {
-    if (isProfileConfigured(state.profiles[id])) {
-      return {
-        providerId: id,
-        label: TURN_PROVIDERS[id].label,
-        url: state.profiles[id].url,
-        username: state.profiles[id].username,
-        credential: state.profiles[id].credential
-      };
-    }
+  if (isProfileConfigured(state.profiles.metered)) {
+    return {
+      providerId: 'metered',
+      label: TURN_PROVIDERS.metered.label,
+      url: state.profiles.metered.url,
+      username: state.profiles.metered.username,
+      credential: state.profiles.metered.credential
+    };
   }
   return null;
 }

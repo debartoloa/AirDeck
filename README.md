@@ -1,4 +1,4 @@
-# AirDeck (`v0.9.0`)
+# AirDeck (`v0.9.1`)
 
 **AirDeck** è una **Progressive Web App (PWA)** multipiattaforma (Android, iOS, Windows, macOS, Linux, ChromeOS) progettata per il **trasferimento file bidirezionale**, gli **appunti condivisi** e lo **screen mirroring** tra dispositivi tramite **WebRTC**.
 
@@ -14,7 +14,7 @@ Zero build step, zero framework pesanti: puro HTML5, CSS3 e Vanilla ES6+ Modules
 - **Autocontrollo nuove versioni:** il Service Worker verifica automaticamente gli aggiornamenti all'avvio, al rientro in primo piano (`visibilitychange`) e ogni 30 minuti (`reg.update()` + confronto `CACHE_NAME`), mostrando un banner non bloccante **"Nuova versione disponibile — Aggiorna ora"** e un pulsante manuale **"Verifica aggiornamenti"** nella scheda **Tecnico**.
 - **UI semplificata a 2 modalità di connessione (`ConnectionManager`):**
   - **Vicino** (*Stesso Wi-Fi o Hotspot*): WebRTC P2P diretto / STUN standard pronto all'uso senza alcuna configurazione.
-  - **A distanza** (*Reti diverse o 4G/5G*): riga compatta con badge di stato e pulsante **`Configura accesso remoto`** che apre il **modale multi-provider TURN** con tre profili indipendenti in `localStorage`: **Automatico (Worker URL)** (recupero al volo da Cloudflare Worker con pulsante *Testa endpoint* e fallback automatico su profili manuali/STUN), **Metered.ca** e **Cloudflare TURN**, switching rapido con un clic e nessun log in chiaro delle credenziali.
+  - **A distanza** (*Reti diverse o 4G/5G*): riga compatta con badge di stato e pulsante **`Configura accesso remoto`** che apre il **modale TURN** con **2 profili indipendenti** in `localStorage`: **Cloudflare Worker** (recupero automatico con pulsante *Testa endpoint* e fallback) e **Metered.ca**, switching rapido con un clic e nessun log in chiaro delle credenziali.
 - **Trasferimento File Bidirezionale:**
   - `RTCDataChannel` affidabile e ordinato con **chunking configurabile (16 / 32 / 64 KB)** e **backpressure** (`bufferedAmount` + `bufferedAmountLowThreshold`).
   - Coda multi-file con Drag & Drop (desktop) e selezione multipla (mobile).
@@ -99,7 +99,7 @@ chmod +x tests/run_all.sh
 ./tests/run_all.sh
 ```
 
-Verifica integrità file PWA, validità JSON/manifest, allineamento versione `0.9.0`, sintassi JS (`node --check`), unit test ES modules (`node tests/unit_tests.mjs`), raggiungibilità CDN e servibilità HTTP locale.
+Verifica integrità file PWA, validità JSON/manifest, allineamento versione `0.9.1`, sintassi JS (`node --check`), unit test ES modules (`node tests/unit_tests.mjs`), raggiungibilità CDN e servibilità HTTP locale.
 
 ---
 

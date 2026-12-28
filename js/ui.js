@@ -117,10 +117,8 @@ export class AirDeckUI {
       btnCloseTurnModal: document.getElementById('btn-close-turn-modal'),
       turnTabWorker: document.getElementById('turn-tab-worker'),
       turnTabMetered: document.getElementById('turn-tab-metered'),
-      turnTabCloudflare: document.getElementById('turn-tab-cloudflare'),
       turnTabBadgeWorker: document.getElementById('turn-tab-badge-worker'),
       turnTabBadgeMetered: document.getElementById('turn-tab-badge-metered'),
-      turnTabBadgeCloudflare: document.getElementById('turn-tab-badge-cloudflare'),
       modalTurnSwitcher: document.getElementById('modal-turn-switcher'),
       modalWorkerFields: document.getElementById('modal-worker-fields'),
       modalWorkerUrl: document.getElementById('modal-worker-url'),
@@ -416,7 +414,7 @@ export class AirDeckUI {
       }
     });
 
-    for (const tabBtn of [this.el.turnTabWorker, this.el.turnTabMetered, this.el.turnTabCloudflare]) {
+    for (const tabBtn of [this.el.turnTabWorker, this.el.turnTabMetered]) {
       tabBtn.addEventListener('click', () => {
         const provider = tabBtn.dataset.provider;
         if (!provider) return;
@@ -543,12 +541,9 @@ export class AirDeckUI {
     this.el.turnTabWorker.setAttribute('aria-selected', String(isWorker));
     this.el.turnTabMetered.classList.toggle('active', providerId === 'metered');
     this.el.turnTabMetered.setAttribute('aria-selected', String(providerId === 'metered'));
-    this.el.turnTabCloudflare.classList.toggle('active', providerId === 'cloudflare');
-    this.el.turnTabCloudflare.setAttribute('aria-selected', String(providerId === 'cloudflare'));
 
     this.el.turnTabBadgeWorker.classList.toggle('hidden', !turnState.configured.worker);
     this.el.turnTabBadgeMetered.classList.toggle('hidden', !turnState.configured.metered);
-    this.el.turnTabBadgeCloudflare.classList.toggle('hidden', !turnState.configured.cloudflare);
 
     this.el.modalWorkerFields.classList.toggle('hidden', !isWorker);
     this.el.modalManualFields.classList.toggle('hidden', isWorker);
@@ -567,13 +562,11 @@ export class AirDeckUI {
     this.el.modalTurnDocsLink.href = providerMeta.docsUrl;
     this.el.modalTurnDocsLink.textContent = `Apri ${providerMeta.label}`;
 
-    const configuredCount = ['worker', 'metered', 'cloudflare'].filter((id) => turnState.configured[id]).length;
-    this.el.modalTurnSwitcher.classList.toggle('hidden', configuredCount < 2);
+    const bothSaved = turnState.configured.worker && turnState.configured.metered;
+    this.el.modalTurnSwitcher.classList.toggle('hidden', !bothSaved);
     const modalPills = Array.from(this.el.modalTurnSwitcher.querySelectorAll('.switch-pill'));
     for (const pill of modalPills) {
-      const id = pill.dataset.provider;
-      pill.classList.toggle('hidden', !turnState.configured[id]);
-      pill.classList.toggle('active', id === turnState.active);
+      pill.classList.toggle('active', pill.dataset.provider === turnState.active);
     }
   }
 
@@ -1013,7 +1006,7 @@ export class AirDeckUI {
     const turnState = loadTurnState();
     const activeTurn = getActiveTurnConfig(settings);
     const hasTurn = Boolean(activeTurn);
-    const configuredCount = ['worker', 'metered', 'cloudflare'].filter((id) => turnState.configured[id]).length;
+    const bothSaved = turnState.configured.worker && turnState.configured.metered;
     const showWarning = isRemote && (!hasTurn || Boolean(this.lastWorkerWarning));
 
     this.el.remoteTurnPanel.classList.toggle('hidden', !isRemote);
@@ -1030,12 +1023,10 @@ export class AirDeckUI {
     this.el.remoteTurnStatusPill.classList.toggle('is-active', hasTurn);
     this.el.remoteTurnStatusPill.classList.toggle('is-none', !hasTurn);
 
-    this.el.homeTurnSwitcher.classList.toggle('hidden', !(isRemote && configuredCount >= 2));
+    this.el.homeTurnSwitcher.classList.toggle('hidden', !(isRemote && bothSaved));
     const homePills = Array.from(this.el.homeTurnSwitcher.querySelectorAll('.switch-pill'));
     for (const pill of homePills) {
-      const id = pill.dataset.provider;
-      pill.classList.toggle('hidden', !turnState.configured[id]);
-      pill.classList.toggle('active', id === turnState.active);
+      pill.classList.toggle('active', pill.dataset.provider === turnState.active);
     }
 
     const isOffline = settings.connectionMode === 'offline';
