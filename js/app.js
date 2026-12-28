@@ -1,5 +1,5 @@
 /**
- * AirDeck Main Entrypoint (v0.8.1).
+ * AirDeck Main Entrypoint (v0.9.0).
  * Wires Service Worker (with auto-update check), WakeLock, FSM, ConnectionManager, TransferManager, ScreenManager, and UI.
  */
 import {
@@ -165,6 +165,8 @@ function bootstrap() {
         ui.renderDiagnostics(payload);
       } else if (eventType === 'signaling-status' && ui) {
         ui.renderSignalingStatus(payload);
+      } else if (eventType === 'turn-worker-status' && ui) {
+        ui.renderTurnWorkerStatus(payload);
       } else if (eventType === 'control') {
         const handledByTransfer = transferManager ? transferManager.handleControlMessage(payload) : false;
         if (!handledByTransfer && screenManager) {

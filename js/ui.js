@@ -3,6 +3,7 @@
  * ScreenManager, WakeLockManager, and DiagnosticLogger.
  */
 import { APP_VERSION, buildRoomUrl, detectDeviceProfile, formatBytes, formatSpeed, isNonSafariIOS, normalizeRoomCode } from './config.js';
+import { fetchWorkerIceServers } from './connection.js';
 import { ConnectionState } from './fsm.js';
 import { OfflinePeer } from './offlinePeer.js';
 import {
@@ -12,6 +13,7 @@ import {
   getActiveTurnConfig,
   loadTurnState,
   saveTurnProfile,
+  saveWorkerUrl,
   setActiveTurnProvider
 } from './storage.js';
 
@@ -107,16 +109,23 @@ export class AirDeckUI {
       modeGrid: document.getElementById('connection-mode-grid'),
       remoteTurnPanel: document.getElementById('remote-turn-panel'),
       remoteTurnMissingWarning: document.getElementById('remote-turn-missing-warning'),
+      remoteTurnWarningText: document.getElementById('remote-turn-warning-text'),
       remoteTurnStatusPill: document.getElementById('remote-turn-status-pill'),
       btnOpenTurnModal: document.getElementById('btn-open-turn-modal'),
       homeTurnSwitcher: document.getElementById('home-turn-switcher'),
       turnModalBackdrop: document.getElementById('turn-modal-backdrop'),
       btnCloseTurnModal: document.getElementById('btn-close-turn-modal'),
+      turnTabWorker: document.getElementById('turn-tab-worker'),
       turnTabMetered: document.getElementById('turn-tab-metered'),
       turnTabCloudflare: document.getElementById('turn-tab-cloudflare'),
+      turnTabBadgeWorker: document.getElementById('turn-tab-badge-worker'),
       turnTabBadgeMetered: document.getElementById('turn-tab-badge-metered'),
       turnTabBadgeCloudflare: document.getElementById('turn-tab-badge-cloudflare'),
       modalTurnSwitcher: document.getElementById('modal-turn-switcher'),
+      modalWorkerFields: document.getElementById('modal-worker-fields'),
+      modalWorkerUrl: document.getElementById('modal-worker-url'),
+      btnModalTestWorker: document.getElementById('btn-modal-test-worker'),
+      modalManualFields: document.getElementById('modal-manual-fields'),
       modalTurnUrl: document.getElementById('modal-turn-url'),
       modalTurnUser: document.getElementById('modal-turn-user'),
       modalTurnPass: document.getElementById('modal-turn-pass'),
@@ -381,11 +390,12 @@ export class AirDeckUI {
   }
 
   _bindQuickTurnControls() {
-    this.activeModalProvider = 'metered';
+    this.activeModalProvider = 'worker';
+    this.lastWorkerWarning = '';
 
     const openModal = () => {
       const turnState = loadTurnState();
-      this.activeModalProvider = turnState.active || 'metered';
+      this.activeModalProvider = turnState.active || 'worker';
       this._renderTurnModalTab(this.activeModalProvider);
       this.el.modalTurnFeedback.classList.add('hidden');
       this.el.turnModalBackdrop.classList.remove('hidden');
@@ -406,7 +416,7 @@ export class AirDeckUI {
       }
     });
 
-    for (const tabBtn of [this.el.turnTabMetered, this.el.turnTabCloudflare]) {
+    for (const tabBtn of [this.el.turnTabWorker, this.el.turnTabMetered, this.el.turnTabCloudflare]) {
       tabBtn.addEventListener('click', () => {
         const provider = tabBtn.dataset.provider;
         if (!provider) return;
@@ -417,6 +427,7 @@ export class AirDeckUI {
     }
 
     const switchProvider = (providerId) => {
+      this.lastWorkerWarning = '';
       setActiveTurnProvider(providerId);
       this.applySettingsToUI(this.settings);
       this._renderTurnModalTab(this.activeModalProvider);
@@ -432,8 +443,58 @@ export class AirDeckUI {
       });
     }
 
+    this.el.btnModalTestWorker.addEventListener('click', async () => {
+      const workerUrl = this.el.modalWorkerUrl.value.trim();
+      if (!/^https?:\/\/.+/i.test(workerUrl)) {
+        this._showInlineFeedback(
+          this.el.modalTurnFeedback,
+          'URL Worker non valido: deve iniziare con https://',
+          true
+        );
+        return;
+      }
+      this.el.btnModalTestWorker.disabled = true;
+      this._showInlineFeedback(this.el.modalTurnFeedback, 'Test endpoint in corso...', false);
+      try {
+        await fetchWorkerIceServers(workerUrl);
+        this._showInlineFeedback(this.el.modalTurnFeedback, 'OK — credenziali ricevute', false);
+      } catch (err) {
+        this._showInlineFeedback(
+          this.el.modalTurnFeedback,
+          `Errore endpoint Worker (${err?.message || 'rete non disponibile'})`,
+          true
+        );
+      } finally {
+        this.el.btnModalTestWorker.disabled = false;
+      }
+    });
+
     this.el.btnModalSaveTurn.addEventListener('click', () => {
       const providerId = this.activeModalProvider;
+      this.lastWorkerWarning = '';
+
+      if (providerId === 'worker') {
+        const workerUrl = this.el.modalWorkerUrl.value.trim();
+        if (!/^https?:\/\/.+/i.test(workerUrl)) {
+          this._showInlineFeedback(
+            this.el.modalTurnFeedback,
+            'URL Worker non valido: deve iniziare con https://',
+            true
+          );
+          return;
+        }
+        saveWorkerUrl(workerUrl, true);
+        this.applySettingsToUI(this.settings);
+        this._renderTurnModalTab('worker');
+        this.connectionManager.reinitializeWithSettings(this.settings);
+        this._showInlineFeedback(
+          this.el.modalTurnFeedback,
+          'Worker URL salvato e attivato.',
+          false
+        );
+        return;
+      }
+
       const url = this.el.modalTurnUrl.value.trim();
       const username = this.el.modalTurnUser.value.trim();
       const credential = this.el.modalTurnPass.value.trim();
@@ -460,6 +521,7 @@ export class AirDeckUI {
 
     this.el.btnModalDeleteTurn.addEventListener('click', () => {
       const providerId = this.activeModalProvider;
+      this.lastWorkerWarning = '';
       deleteTurnProfile(providerId);
       this.applySettingsToUI(this.settings);
       this._renderTurnModalTab(providerId);
@@ -474,30 +536,50 @@ export class AirDeckUI {
 
   _renderTurnModalTab(providerId) {
     const turnState = loadTurnState();
-    const providerMeta = TURN_PROVIDERS[providerId] || TURN_PROVIDERS.metered;
-    const saved = turnState.profiles[providerId] || { url: '', username: '', credential: '' };
+    const providerMeta = TURN_PROVIDERS[providerId] || TURN_PROVIDERS.worker;
+    const isWorker = providerId === 'worker';
 
+    this.el.turnTabWorker.classList.toggle('active', isWorker);
+    this.el.turnTabWorker.setAttribute('aria-selected', String(isWorker));
     this.el.turnTabMetered.classList.toggle('active', providerId === 'metered');
     this.el.turnTabMetered.setAttribute('aria-selected', String(providerId === 'metered'));
     this.el.turnTabCloudflare.classList.toggle('active', providerId === 'cloudflare');
     this.el.turnTabCloudflare.setAttribute('aria-selected', String(providerId === 'cloudflare'));
 
+    this.el.turnTabBadgeWorker.classList.toggle('hidden', !turnState.configured.worker);
     this.el.turnTabBadgeMetered.classList.toggle('hidden', !turnState.configured.metered);
     this.el.turnTabBadgeCloudflare.classList.toggle('hidden', !turnState.configured.cloudflare);
 
-    this.el.modalTurnUrl.value = saved.url || providerMeta.defaultUrl;
-    this.el.modalTurnUrl.placeholder = providerMeta.defaultUrl;
-    this.el.modalTurnUser.value = saved.username || '';
-    this.el.modalTurnPass.value = saved.credential || '';
+    this.el.modalWorkerFields.classList.toggle('hidden', !isWorker);
+    this.el.modalManualFields.classList.toggle('hidden', isWorker);
+
+    if (isWorker) {
+      this.el.modalWorkerUrl.value = turnState.profiles.workerUrl || '';
+      this.el.modalWorkerUrl.placeholder = TURN_PROVIDERS.worker.defaultUrl;
+    } else {
+      const saved = turnState.profiles[providerId] || { url: '', username: '', credential: '' };
+      this.el.modalTurnUrl.value = saved.url || providerMeta.defaultUrl;
+      this.el.modalTurnUrl.placeholder = providerMeta.defaultUrl;
+      this.el.modalTurnUser.value = saved.username || '';
+      this.el.modalTurnPass.value = saved.credential || '';
+    }
+
     this.el.modalTurnDocsLink.href = providerMeta.docsUrl;
     this.el.modalTurnDocsLink.textContent = `Apri ${providerMeta.label}`;
 
-    const bothSaved = turnState.configured.metered && turnState.configured.cloudflare;
-    this.el.modalTurnSwitcher.classList.toggle('hidden', !bothSaved);
+    const configuredCount = ['worker', 'metered', 'cloudflare'].filter((id) => turnState.configured[id]).length;
+    this.el.modalTurnSwitcher.classList.toggle('hidden', configuredCount < 2);
     const modalPills = Array.from(this.el.modalTurnSwitcher.querySelectorAll('.switch-pill'));
     for (const pill of modalPills) {
-      pill.classList.toggle('active', pill.dataset.provider === turnState.active);
+      const id = pill.dataset.provider;
+      pill.classList.toggle('hidden', !turnState.configured[id]);
+      pill.classList.toggle('active', id === turnState.active);
     }
+  }
+
+  renderTurnWorkerStatus({ ok, message }) {
+    this.lastWorkerWarning = ok ? '' : (message || '');
+    this.applySettingsToUI(this.settings);
   }
 
   _setOfflineFeedback(message, isError = false) {
@@ -931,20 +1013,29 @@ export class AirDeckUI {
     const turnState = loadTurnState();
     const activeTurn = getActiveTurnConfig(settings);
     const hasTurn = Boolean(activeTurn);
-    const bothSaved = turnState.configured.metered && turnState.configured.cloudflare;
+    const configuredCount = ['worker', 'metered', 'cloudflare'].filter((id) => turnState.configured[id]).length;
+    const showWarning = isRemote && (!hasTurn || Boolean(this.lastWorkerWarning));
 
     this.el.remoteTurnPanel.classList.toggle('hidden', !isRemote);
-    this.el.remoteTurnMissingWarning.classList.toggle('hidden', !(isRemote && !hasTurn));
+    this.el.remoteTurnMissingWarning.classList.toggle('hidden', !showWarning);
+    if (showWarning) {
+      this.el.remoteTurnWarningText.textContent = !hasTurn
+        ? 'Nessun server TURN configurato: la connessione tenterà il collegamento diretto, ma potrebbe non riuscire tra reti mobili o firewall restrittivi.'
+        : this.lastWorkerWarning;
+    }
+
     this.el.remoteTurnStatusPill.textContent = hasTurn
-      ? `Attivo: ${activeTurn.label}`
+      ? (activeTurn.badgeLabel || `Attivo: ${activeTurn.label}`)
       : 'TURN non configurato';
     this.el.remoteTurnStatusPill.classList.toggle('is-active', hasTurn);
     this.el.remoteTurnStatusPill.classList.toggle('is-none', !hasTurn);
 
-    this.el.homeTurnSwitcher.classList.toggle('hidden', !(isRemote && bothSaved));
+    this.el.homeTurnSwitcher.classList.toggle('hidden', !(isRemote && configuredCount >= 2));
     const homePills = Array.from(this.el.homeTurnSwitcher.querySelectorAll('.switch-pill'));
     for (const pill of homePills) {
-      pill.classList.toggle('active', pill.dataset.provider === turnState.active);
+      const id = pill.dataset.provider;
+      pill.classList.toggle('hidden', !turnState.configured[id]);
+      pill.classList.toggle('active', id === turnState.active);
     }
 
     const isOffline = settings.connectionMode === 'offline';

@@ -2,7 +2,7 @@
  * AirDeck core configuration and pure utility helpers.
  * Version must remain aligned across sw.js, index.html, CHANGELOG.md, README.md, and Git tag.
  */
-export const APP_VERSION = '0.8.1';
+export const APP_VERSION = '0.9.0';
 export const APP_NAME = 'AirDeck';
 
 export const ROOM_PREFIX = 'airdeck-room-';
@@ -213,6 +213,52 @@ export function isNewerVersion(remoteVersion, currentVersion = APP_VERSION) {
     if (r[i] < c[i]) return false;
   }
   return false;
+}
+
+/**
+ * Normalizes a Worker JSON response containing ICE servers (single object or array).
+ * Pure helper exported for unit testing.
+ */
+export function normalizeIceServersResponse(data) {
+  if (!data || typeof data !== 'object') {
+    throw new Error('Risposta JSON ICE server non valida.');
+  }
+  const raw = data.iceServers ?? data;
+  const list = Array.isArray(raw) ? raw : [raw];
+  const valid = list.filter((entry) => entry && typeof entry === 'object' && entry.urls);
+  if (valid.length === 0) {
+    throw new Error('Nessun ICE server valido nella risposta del Worker.');
+  }
+  return valid;
+}
+
+/**
+ * Merges default STUN URLs with Worker-provided ICE servers, avoiding duplicate STUN URLs.
+ * Pure helper exported for unit testing.
+ */
+export function mergeIceServers(defaultStunUrls, fetchedServers = []) {
+  const seenUrls = new Set();
+  const collectUrl = (u) => String(u || '').trim().toLowerCase();
+
+  for (const srv of fetchedServers) {
+    const urls = Array.isArray(srv?.urls) ? srv.urls : [srv?.urls];
+    for (const u of urls) {
+      if (u) seenUrls.add(collectUrl(u));
+    }
+  }
+
+  const dedupedStun = (Array.isArray(defaultStunUrls) ? defaultStunUrls : [])
+    .map((u) => String(u || '').trim())
+    .filter((u) => u && !seenUrls.has(collectUrl(u)));
+
+  const result = [];
+  if (dedupedStun.length > 0) {
+    result.push({ urls: dedupedStun });
+  }
+  for (const srv of fetchedServers) {
+    result.push(srv);
+  }
+  return result;
 }
 
 /**

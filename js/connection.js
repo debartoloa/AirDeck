@@ -20,10 +20,46 @@ import {
   STATS_POLL_INTERVAL_MS,
   detectDeviceProfile,
   generateRoomCode,
+  mergeIceServers,
+  normalizeIceServersResponse,
   normalizeRoomCode
 } from './config.js';
 import { ConnectionState } from './fsm.js';
-import { getActiveTurnConfig, hasValidTurnConfig } from './storage.js';
+import { getActiveTurnConfig, getFallbackManualTurnConfig } from './storage.js';
+
+/**
+ * Fetches and normalizes ICE servers from a Cloudflare Worker TURN endpoint.
+ * Never exposes username/credential in returned error messages.
+ */
+export async function fetchWorkerIceServers(workerUrl, timeoutMs = 8000) {
+  const cleanUrl = String(workerUrl || '').trim();
+  if (!/^https?:\/\/.+/i.test(cleanUrl)) {
+    throw new Error('URL Worker non valido (deve iniziare con https://).');
+  }
+
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+  try {
+    const res = await fetch(cleanUrl, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller ? controller.signal : undefined
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return normalizeIceServersResponse(data);
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error('Timeout risposta Worker.');
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 const TRANSIENT_SIGNALING_ERROR_TYPES = new Set([
   'network',
@@ -248,10 +284,10 @@ export class ConnectionManager {
         servers.push({ urls: stunUrls });
       }
     }
-    // Only attach active user-provided TURN profile when "A distanza" ('relay') mode is selected
+    // Only attach active manual TURN profile when "A distanza" ('relay') mode is selected
     if (this.settings.connectionMode === 'relay') {
       const activeTurn = getActiveTurnConfig(this.settings);
-      if (activeTurn && activeTurn.url) {
+      if (activeTurn && activeTurn.providerId !== 'worker' && activeTurn.url) {
         const turnEntry = { urls: activeTurn.url };
         if (activeTurn.username) turnEntry.username = activeTurn.username;
         if (activeTurn.credential) turnEntry.credential = activeTurn.credential;
@@ -261,8 +297,59 @@ export class ConnectionManager {
     return servers;
   }
 
-  _buildPeerOptions(policy) {
-    const iceServers = this._buildIceServers(policy);
+  /**
+   * Resolves final iceServers list, fetching automatically from Worker when selected.
+   * Falls back cleanly to a saved manual TURN profile or default STUN on Worker error.
+   */
+  async _resolveIceServersAsync(policy) {
+    const defaultStunUrls = policy !== 'relay' && Array.isArray(this.settings.stunUrls)
+      ? this.settings.stunUrls
+      : [];
+
+    if (this.settings.connectionMode !== 'relay') {
+      return defaultStunUrls.length > 0 ? [{ urls: defaultStunUrls }] : [];
+    }
+
+    const activeTurn = getActiveTurnConfig(this.settings);
+    if (!activeTurn) {
+      return defaultStunUrls.length > 0 ? [{ urls: defaultStunUrls }] : [];
+    }
+
+    if (activeTurn.providerId === 'worker' && activeTurn.workerUrl) {
+      try {
+        const fetchedServers = await fetchWorkerIceServers(activeTurn.workerUrl);
+        this.logger.info('TURN', 'Credenziali TURN recuperate da Worker');
+        this._emit('turn-worker-status', { ok: true, message: '' });
+        return mergeIceServers(defaultStunUrls, fetchedServers);
+      } catch (err) {
+        const detail = err?.message || 'errore rete';
+        const fallbackManual = getFallbackManualTurnConfig();
+        const fallbackText = fallbackManual
+          ? `Fallback automatico su profilo manuale (${fallbackManual.label}).`
+          : 'Fallback su STUN di default (la connessione su 4G/5G potrebbe non riuscire).';
+        const warning = `Worker TURN non raggiungibile (${detail}). ${fallbackText}`;
+        this.logger.warn('TURN', warning);
+        this._emit('turn-worker-status', { ok: false, message: warning });
+
+        const servers = defaultStunUrls.length > 0 ? [{ urls: defaultStunUrls }] : [];
+        if (fallbackManual) {
+          const turnEntry = { urls: fallbackManual.url };
+          if (fallbackManual.username) turnEntry.username = fallbackManual.username;
+          if (fallbackManual.credential) turnEntry.credential = fallbackManual.credential;
+          servers.push(turnEntry);
+        }
+        return servers;
+      }
+    }
+
+    this._emit('turn-worker-status', { ok: true, message: '' });
+    return this._buildIceServers(policy);
+  }
+
+  _buildPeerOptions(policy, iceServersOverride = null) {
+    const iceServers = Array.isArray(iceServersOverride)
+      ? iceServersOverride
+      : this._buildIceServers(policy);
     const opts = {
       debug: 1,
       config: {
@@ -535,8 +622,15 @@ export class ConnectionManager {
     return { ok: true, policy: 'all', hasTurn: false };
   }
 
+  _needsAsyncWorkerFetch() {
+    if (this.settings.connectionMode !== 'relay') return false;
+    const activeTurn = getActiveTurnConfig(this.settings);
+    return Boolean(activeTurn && activeTurn.providerId === 'worker' && activeTurn.workerUrl);
+  }
+
   /**
    * Starts hosting a room identified by a 6-char room code.
+   * Uses async Worker fetch only when the Cloudflare Worker TURN profile is active.
    */
   startHost(roomCode = generateRoomCode()) {
     if (!this._checkPeerJsAvailable()) return;
@@ -560,88 +654,95 @@ export class ConnectionManager {
     this.fsm.transitionTo(ConnectionState.BOOTING, { roomCode: this.roomCode, role: 'host' });
     this._emit('room', { roomCode: this.roomCode, role: 'host' });
 
-    const peerId = `${ROOM_PREFIX}${this.roomCode}`;
-    const opts = this._buildPeerOptions(resolved.policy);
-    const modeLabel = this.settings.connectionMode === 'relay'
-      ? (resolved.hasTurn ? 'A distanza (STUN + TURN)' : 'A distanza (fallback P2P diretto)')
-      : 'Vicino (P2P locale / STUN)';
-    this.logger.info('Conn', `Creazione stanza ${this.roomCode} (${modeLabel})`, this.diagnostics.signalingServer);
+    const bootPeer = (iceServers) => {
+      if (token !== this.sessionToken) return;
+      const peerId = `${ROOM_PREFIX}${this.roomCode}`;
+      const opts = this._buildPeerOptions(resolved.policy, iceServers);
+      const modeLabel = this.settings.connectionMode === 'relay'
+        ? (resolved.hasTurn ? 'A distanza (STUN + TURN)' : 'A distanza (fallback P2P diretto)')
+        : 'Vicino (P2P locale / STUN)';
+      this.logger.info('Conn', `Creazione stanza ${this.roomCode} (${modeLabel})`, this.diagnostics.signalingServer);
 
-    try {
-      const peer = new globalThis.Peer(peerId, opts);
-      this.peer = peer;
+      try {
+        const peer = new globalThis.Peer(peerId, opts);
+        this.peer = peer;
 
-      peer.on('open', (id) => {
-        if (token !== this.sessionToken) return;
-        // Preserve active P2P/Mirroring session on signaling reconnect without resetting room
-        if (this._handleSignalingRecovered(token)) {
-          return;
-        }
-        this.logger.info('Signaling', 'Stanza pronta sul server di signaling', id);
-        this.fsm.transitionTo(ConnectionState.HOST_WAITING, {
-          roomCode: this.roomCode,
-          role: 'host',
-          policy: resolved.policy
-        });
-        this._emit('room', { roomCode: this.roomCode, role: 'host' });
-      });
-
-      peer.on('connection', (conn) => {
-        if (token !== this.sessionToken) {
-          conn.close();
-          return;
-        }
-        this.logger.info('Conn', 'Richiesta di connessione in arrivo', conn.peer);
-        if (this.dataConn && this.dataConn.open) {
-          this.logger.warn('Conn', 'Sostituzione connessione precedente con nuovo dispositivo');
-          try {
-            this.dataConn.close();
-          } catch {
-            // Ignore
+        peer.on('open', (id) => {
+          if (token !== this.sessionToken) return;
+          if (this._handleSignalingRecovered(token)) {
+            return;
           }
-        }
-        this._attachDataConnection(conn, token);
-      });
+          this.logger.info('Signaling', 'Stanza pronta sul server di signaling', id);
+          this.fsm.transitionTo(ConnectionState.HOST_WAITING, {
+            roomCode: this.roomCode,
+            role: 'host',
+            policy: resolved.policy
+          });
+          this._emit('room', { roomCode: this.roomCode, role: 'host' });
+        });
 
-      peer.on('call', (call) => {
-        if (token !== this.sessionToken) {
-          call.close();
-          return;
-        }
-        const callerId = call?.peer || 'sconosciuto';
-        console.info(`[AirDeck Screen] Ricevuta chiamata media in ingresso da ${callerId}`);
-        this.logger.info('Screen', `Ricevuta chiamata media in ingresso da ${callerId}`);
-        this.mediaCall = call;
-        this._emit('incoming-call', { call });
-      });
+        peer.on('connection', (conn) => {
+          if (token !== this.sessionToken) {
+            conn.close();
+            return;
+          }
+          this.logger.info('Conn', 'Richiesta di connessione in arrivo', conn.peer);
+          if (this.dataConn && this.dataConn.open) {
+            this.logger.warn('Conn', 'Sostituzione connessione precedente con nuovo dispositivo');
+            try {
+              this.dataConn.close();
+            } catch {
+              // Ignore
+            }
+          }
+          this._attachDataConnection(conn, token);
+        });
 
-      peer.on('disconnected', () => {
-        if (token !== this.sessionToken) return;
-        this.logger.warn('Signaling', 'Disconnesso dal server di signaling');
-        this._scheduleSignalingReconnect(token, 'peer-disconnected');
-      });
+        peer.on('call', (call) => {
+          if (token !== this.sessionToken) {
+            call.close();
+            return;
+          }
+          const callerId = call?.peer || 'sconosciuto';
+          console.info(`[AirDeck Screen] Ricevuta chiamata media in ingresso da ${callerId}`);
+          this.logger.info('Screen', `Ricevuta chiamata media in ingresso da ${callerId}`);
+          this.mediaCall = call;
+          this._emit('incoming-call', { call });
+        });
 
-      peer.on('error', (err) => {
-        if (token !== this.sessionToken) return;
-        const classified = classifyPeerError(err, this.settings.connectionMode);
-        if (isTransientSignalingError(err)) {
-          this._scheduleSignalingReconnect(token, err.type || 'signaling-error', classified);
-          return;
-        }
-        // Keep active P2P session alive on non-fatal signaling noise
-        if (this.hasActiveSession() && err?.type !== 'browser-incompatible') {
-          this.logger.warn('Signaling', `Errore secondario ignorato con sessione P2P attiva: ${classified.title}`, classified.detail);
-          return;
-        }
-        this._setError(classified);
-      });
-    } catch (err) {
-      this._setError(classifyPeerError(err, this.settings.connectionMode));
+        peer.on('disconnected', () => {
+          if (token !== this.sessionToken) return;
+          this.logger.warn('Signaling', 'Disconnesso dal server di signaling');
+          this._scheduleSignalingReconnect(token, 'peer-disconnected');
+        });
+
+        peer.on('error', (err) => {
+          if (token !== this.sessionToken) return;
+          const classified = classifyPeerError(err, this.settings.connectionMode);
+          if (isTransientSignalingError(err)) {
+            this._scheduleSignalingReconnect(token, err.type || 'signaling-error', classified);
+            return;
+          }
+          if (this.hasActiveSession() && err?.type !== 'browser-incompatible') {
+            this.logger.warn('Signaling', `Errore secondario ignorato con sessione P2P attiva: ${classified.title}`, classified.detail);
+            return;
+          }
+          this._setError(classified);
+        });
+      } catch (err) {
+        this._setError(classifyPeerError(err, this.settings.connectionMode));
+      }
+    };
+
+    if (this._needsAsyncWorkerFetch()) {
+      this._resolveIceServersAsync(resolved.policy).then(bootPeer);
+    } else {
+      bootPeer(this._buildIceServers(resolved.policy));
     }
   }
 
   /**
-   * Joins an existing room as a guest. Supports automatic TURN Relay fallback in 'auto' mode.
+   * Joins an existing room as a guest. Supports automatic Worker TURN fetch when selected.
    */
   joinRoom(rawCode, forcePolicy = null) {
     if (!this._checkPeerJsAvailable()) return;
@@ -683,90 +784,97 @@ export class ConnectionManager {
     const nextState = policy === 'relay' ? ConnectionState.CONNECTING_RELAY : ConnectionState.CONNECTING_DIRECT;
     this.fsm.transitionTo(nextState, { roomCode: this.roomCode, role: 'guest', policy });
 
-    const guestId = `${GUEST_PREFIX}${generateRoomCode(6).toLowerCase()}-${Date.now().toString(36).slice(-4)}`;
-    const hostPeerId = `${ROOM_PREFIX}${this.roomCode}`;
-    const opts = this._buildPeerOptions(policy);
+    const dialPeer = (iceServers) => {
+      if (token !== this.sessionToken) return;
+      const guestId = `${GUEST_PREFIX}${generateRoomCode(6).toLowerCase()}-${Date.now().toString(36).slice(-4)}`;
+      const hostPeerId = `${ROOM_PREFIX}${this.roomCode}`;
+      const opts = this._buildPeerOptions(policy, iceServers);
 
-    this.logger.info('Conn', `Connessione a stanza ${this.roomCode} (${policy === 'relay' ? 'Relay TURN' : 'P2P Diretto'})`, this.diagnostics.signalingServer);
+      this.logger.info('Conn', `Connessione a stanza ${this.roomCode} (${policy === 'relay' ? 'Relay TURN' : 'P2P Diretto'})`, this.diagnostics.signalingServer);
 
-    const timeoutMs = policy === 'relay' ? RELAY_CONNECT_TIMEOUT_MS : DIRECT_CONNECT_TIMEOUT_MS;
-    this.connectTimer = setTimeout(() => {
-      if (token !== this.sessionToken || this.isConnected()) return;
-      this._handleDialFailure(targetCode, policy, {
-        code: 'TIMEOUT',
-        title: policy === 'relay' ? 'Timeout connessione Cloud Relay (TURN)' : 'Timeout connessione P2P diretta',
-        detail: `Nessuna risposta WebRTC entro ${Math.round(timeoutMs / 1000)} secondi.`,
-        hint: policy === 'relay'
-          ? 'Controlla la raggiungibilità e le credenziali del server TURN nella scheda Tecnico.'
-          : 'I due dispositivi potrebbero trovarsi su reti diverse o dietro un NAT restrittivo. Configura un server TURN nella scheda Tecnico per attivare il Relay.'
-      });
-    }, timeoutMs);
+      const timeoutMs = policy === 'relay' ? RELAY_CONNECT_TIMEOUT_MS : DIRECT_CONNECT_TIMEOUT_MS;
+      this.connectTimer = setTimeout(() => {
+        if (token !== this.sessionToken || this.isConnected()) return;
+        this._handleDialFailure(targetCode, policy, {
+          code: 'TIMEOUT',
+          title: policy === 'relay' ? 'Timeout connessione Cloud Relay (TURN)' : 'Timeout connessione P2P diretta',
+          detail: `Nessuna risposta WebRTC entro ${Math.round(timeoutMs / 1000)} secondi.`,
+          hint: policy === 'relay'
+            ? 'Controlla la raggiungibilità e le credenziali del server TURN nella scheda Tecnico.'
+            : 'I due dispositivi potrebbero trovarsi su reti diverse o dietro un NAT restrittivo. Configura un server TURN nella modalità "A distanza".'
+        });
+      }, timeoutMs);
 
-    try {
-      const peer = new globalThis.Peer(guestId, opts);
-      this.peer = peer;
+      try {
+        const peer = new globalThis.Peer(guestId, opts);
+        this.peer = peer;
 
-      peer.on('open', () => {
-        if (token !== this.sessionToken) return;
-        // If reconnecting signaling while P2P/Mirroring is already active, just restore UI state
-        if (this._handleSignalingRecovered(token)) {
-          return;
-        }
-        // Only dial the host once on initial open (not on subsequent signaling reconnects)
-        if (this.guestDialed && this.dataConn) {
-          return;
-        }
-        this.guestDialed = true;
-        const profile = detectDeviceProfile();
-        const conn = peer.connect(hostPeerId, {
-          reliable: true,
-          serialization: 'raw',
-          metadata: {
-            deviceName: this.settings.deviceName || profile.name,
-            platform: profile.platform,
-            version: APP_VERSION
+        peer.on('open', () => {
+          if (token !== this.sessionToken) return;
+          if (this._handleSignalingRecovered(token)) {
+            return;
+          }
+          if (this.guestDialed && this.dataConn) {
+            return;
+          }
+          this.guestDialed = true;
+          const profile = detectDeviceProfile();
+          const conn = peer.connect(hostPeerId, {
+            reliable: true,
+            serialization: 'raw',
+            metadata: {
+              deviceName: this.settings.deviceName || profile.name,
+              platform: profile.platform,
+              version: APP_VERSION
+            }
+          });
+          this._attachDataConnection(conn, token);
+        });
+
+        peer.on('call', (call) => {
+          if (token !== this.sessionToken) {
+            call.close();
+            return;
+          }
+          const callerId = call?.peer || 'sconosciuto';
+          console.info(`[AirDeck Screen] Ricevuta chiamata media in ingresso da ${callerId}`);
+          this.logger.info('Screen', `Ricevuta chiamata media in ingresso da ${callerId}`);
+          this.mediaCall = call;
+          this._emit('incoming-call', { call });
+        });
+
+        peer.on('disconnected', () => {
+          if (token !== this.sessionToken) return;
+          this.logger.warn('Signaling', 'Disconnesso dal server di signaling');
+          this._scheduleSignalingReconnect(token, 'peer-disconnected');
+        });
+
+        peer.on('error', (err) => {
+          if (token !== this.sessionToken) return;
+          const classified = classifyPeerError(err, this.settings.connectionMode);
+          if (isTransientSignalingError(err)) {
+            this._scheduleSignalingReconnect(token, err.type || 'signaling-error', classified);
+            return;
+          }
+          if (this.hasActiveSession()) {
+            this.logger.warn('Signaling', `Errore secondario ignorato con sessione P2P attiva: ${classified.title}`, classified.detail);
+            return;
+          }
+          if (err?.type === 'webrtc') {
+            this._handleDialFailure(targetCode, policy, classified);
+          } else {
+            this._setError(classified);
           }
         });
-        this._attachDataConnection(conn, token);
-      });
+      } catch (err) {
+        this._setError(classifyPeerError(err, this.settings.connectionMode));
+      }
+    };
 
-      peer.on('call', (call) => {
-        if (token !== this.sessionToken) {
-          call.close();
-          return;
-        }
-        const callerId = call?.peer || 'sconosciuto';
-        console.info(`[AirDeck Screen] Ricevuta chiamata media in ingresso da ${callerId}`);
-        this.logger.info('Screen', `Ricevuta chiamata media in ingresso da ${callerId}`);
-        this.mediaCall = call;
-        this._emit('incoming-call', { call });
-      });
-
-      peer.on('disconnected', () => {
-        if (token !== this.sessionToken) return;
-        this.logger.warn('Signaling', 'Disconnesso dal server di signaling');
-        this._scheduleSignalingReconnect(token, 'peer-disconnected');
-      });
-
-      peer.on('error', (err) => {
-        if (token !== this.sessionToken) return;
-        const classified = classifyPeerError(err, this.settings.connectionMode);
-        if (isTransientSignalingError(err)) {
-          this._scheduleSignalingReconnect(token, err.type || 'signaling-error', classified);
-          return;
-        }
-        if (this.hasActiveSession()) {
-          this.logger.warn('Signaling', `Errore secondario ignorato con sessione P2P attiva: ${classified.title}`, classified.detail);
-          return;
-        }
-        if (err?.type === 'webrtc') {
-          this._handleDialFailure(targetCode, policy, classified);
-        } else {
-          this._setError(classified);
-        }
-      });
-    } catch (err) {
-      this._setError(classifyPeerError(err, this.settings.connectionMode));
+    if (this._needsAsyncWorkerFetch()) {
+      this._resolveIceServersAsync(policy).then(dialPeer);
+    } else {
+      dialPeer(this._buildIceServers(policy));
     }
   }
 

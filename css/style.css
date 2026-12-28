@@ -1238,6 +1238,16 @@ html, body {
   padding: 12px 18px 0;
 }
 
+.modal-tabs.modal-tabs-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 440px) {
+  .modal-tabs.modal-tabs-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
 .modal-tab {
   position: relative;
   display: inline-flex;

@@ -1,6 +1,7 @@
 /**
  * Persistent settings and multi-provider TURN profile storage
- * with automatic legacy migration and safe memory fallback when localStorage is blocked.
+ * (Worker URL, Metered.ca, Cloudflare TURN) with automatic legacy migration
+ * and safe memory fallback when localStorage is blocked.
  */
 import { DEFAULT_STUN_SERVERS, detectDeviceProfile } from './config.js';
 
@@ -9,15 +10,24 @@ const TURN_PROFILES_KEY = 'airdeck_turn_profiles';
 const TURN_ACTIVE_KEY = 'airdeck_turn_active';
 
 export const TURN_PROVIDERS = Object.freeze({
+  worker: Object.freeze({
+    id: 'worker',
+    label: 'Automatico (Worker)',
+    badgeLabel: 'TURN: Automatico (Worker)',
+    defaultUrl: 'https://airdeck-turn.debartoloa.workers.dev',
+    docsUrl: 'https://developers.cloudflare.com/realtime/turn/'
+  }),
   metered: Object.freeze({
     id: 'metered',
     label: 'Metered.ca',
+    badgeLabel: 'Attivo: Metered.ca',
     defaultUrl: 'turns:a.relay.metered.ca:443?transport=tcp',
     docsUrl: 'https://www.metered.ca/tools/openrelay/'
   }),
   cloudflare: Object.freeze({
     id: 'cloudflare',
     label: 'Cloudflare',
+    badgeLabel: 'Attivo: Cloudflare',
     defaultUrl: 'turns:turn.cloudflare.com:5349?transport=tcp',
     docsUrl: 'https://developers.cloudflare.com/realtime/turn/'
   })
@@ -42,6 +52,10 @@ function normalizeProfile(raw) {
 
 function isProfileConfigured(profile) {
   return Boolean(profile && /^turns?:.+/i.test(String(profile.url || '').trim()));
+}
+
+function isValidWorkerUrl(url) {
+  return /^https?:\/\/.+/i.test(String(url || '').trim());
 }
 
 function readStorageItem(key) {
@@ -142,8 +156,10 @@ function normalizeSettings(raw) {
 }
 
 function migrateLegacyTurnIfNeeded(profiles, active) {
-  const hasAnyProfile = isProfileConfigured(profiles.metered) || isProfileConfigured(profiles.cloudflare);
-  if (hasAnyProfile) return { profiles, active, migrated: false };
+  const hasAny = isValidWorkerUrl(profiles.workerUrl)
+    || isProfileConfigured(profiles.metered)
+    || isProfileConfigured(profiles.cloudflare);
+  if (hasAny) return { profiles, active, migrated: false };
 
   const rawSettings = readStorageItem(STORAGE_KEY);
   if (!rawSettings) return { profiles, active, migrated: false };
@@ -173,11 +189,26 @@ function migrateLegacyTurnIfNeeded(profiles, active) {
   }
 }
 
+function pickFallbackProvider(profiles) {
+  if (isValidWorkerUrl(profiles.workerUrl)) return 'worker';
+  if (isProfileConfigured(profiles.metered)) return 'metered';
+  if (isProfileConfigured(profiles.cloudflare)) return 'cloudflare';
+  return null;
+}
+
+function isProviderConfigured(profiles, providerId) {
+  if (providerId === 'worker') return isValidWorkerUrl(profiles.workerUrl);
+  if (providerId === 'metered') return isProfileConfigured(profiles.metered);
+  if (providerId === 'cloudflare') return isProfileConfigured(profiles.cloudflare);
+  return false;
+}
+
 /**
- * Loads independent Metered.ca and Cloudflare TURN profiles plus active provider ID.
+ * Loads independent Worker URL, Metered.ca, and Cloudflare TURN profiles plus active provider ID.
  */
 export function loadTurnState() {
   let profiles = {
+    workerUrl: '',
     metered: emptyProfile(),
     cloudflare: emptyProfile()
   };
@@ -188,6 +219,7 @@ export function loadTurnState() {
     try {
       const parsed = JSON.parse(rawProfiles);
       profiles = {
+        workerUrl: String(parsed?.workerUrl || '').trim(),
         metered: normalizeProfile(parsed?.metered),
         cloudflare: normalizeProfile(parsed?.cloudflare)
       };
@@ -196,13 +228,14 @@ export function loadTurnState() {
     }
   } else if (memoryTurnProfiles) {
     profiles = {
+      workerUrl: String(memoryTurnProfiles.workerUrl || '').trim(),
       metered: normalizeProfile(memoryTurnProfiles.metered),
       cloudflare: normalizeProfile(memoryTurnProfiles.cloudflare)
     };
   }
 
   const rawActive = readStorageItem(TURN_ACTIVE_KEY) ?? memoryTurnActive;
-  if (rawActive === 'metered' || rawActive === 'cloudflare') {
+  if (rawActive === 'worker' || rawActive === 'metered' || rawActive === 'cloudflare') {
     active = rawActive;
   }
 
@@ -210,15 +243,8 @@ export function loadTurnState() {
   profiles = migrated.profiles;
   active = migrated.active;
 
-  // Ensure active points to a configured profile (or fallback to whichever is configured)
-  if (active && !isProfileConfigured(profiles[active])) {
-    active = isProfileConfigured(profiles.metered)
-      ? 'metered'
-      : (isProfileConfigured(profiles.cloudflare) ? 'cloudflare' : null);
-  } else if (!active) {
-    active = isProfileConfigured(profiles.metered)
-      ? 'metered'
-      : (isProfileConfigured(profiles.cloudflare) ? 'cloudflare' : null);
+  if (!active || !isProviderConfigured(profiles, active)) {
+    active = pickFallbackProvider(profiles);
   }
 
   memoryTurnProfiles = profiles;
@@ -228,6 +254,7 @@ export function loadTurnState() {
     profiles,
     active,
     configured: {
+      worker: isValidWorkerUrl(profiles.workerUrl),
       metered: isProfileConfigured(profiles.metered),
       cloudflare: isProfileConfigured(profiles.cloudflare)
     }
@@ -235,7 +262,33 @@ export function loadTurnState() {
 }
 
 /**
- * Saves credentials for a single TURN provider without touching the other profile.
+ * Saves Cloudflare Worker TURN URL independently inside `airdeck_turn_profiles.workerUrl`.
+ */
+export function saveWorkerUrl(workerUrl, activate = true) {
+  const cleanUrl = String(workerUrl || '').trim();
+  const current = loadTurnState();
+  const nextProfiles = {
+    ...current.profiles,
+    workerUrl: cleanUrl
+  };
+
+  let nextActive = current.active;
+  if (activate && isValidWorkerUrl(cleanUrl)) {
+    nextActive = 'worker';
+  } else if (nextActive === 'worker' && !isValidWorkerUrl(cleanUrl)) {
+    nextActive = pickFallbackProvider(nextProfiles);
+  }
+
+  memoryTurnProfiles = nextProfiles;
+  memoryTurnActive = nextActive;
+  writeStorageItem(TURN_PROFILES_KEY, JSON.stringify(nextProfiles));
+  writeStorageItem(TURN_ACTIVE_KEY, nextActive);
+
+  return loadTurnState();
+}
+
+/**
+ * Saves credentials for a manual TURN provider without touching other profiles.
  */
 export function saveTurnProfile(providerId, profileData, activate = true) {
   if (providerId !== 'metered' && providerId !== 'cloudflare') {
@@ -252,8 +305,7 @@ export function saveTurnProfile(providerId, profileData, activate = true) {
   if (activate && isProfileConfigured(nextProfile)) {
     nextActive = providerId;
   } else if (nextActive === providerId && !isProfileConfigured(nextProfile)) {
-    const other = providerId === 'metered' ? 'cloudflare' : 'metered';
-    nextActive = isProfileConfigured(nextProfiles[other]) ? other : null;
+    nextActive = pickFallbackProvider(nextProfiles);
   }
 
   memoryTurnProfiles = nextProfiles;
@@ -265,22 +317,20 @@ export function saveTurnProfile(providerId, profileData, activate = true) {
 }
 
 /**
- * Deletes credentials for a single TURN provider while keeping the other intact.
+ * Deletes credentials for a single provider (worker / metered / cloudflare) while keeping others intact.
  */
 export function deleteTurnProfile(providerId) {
-  if (providerId !== 'metered' && providerId !== 'cloudflare') {
+  if (providerId !== 'worker' && providerId !== 'metered' && providerId !== 'cloudflare') {
     return loadTurnState();
   }
   const current = loadTurnState();
-  const nextProfiles = {
-    ...current.profiles,
-    [providerId]: emptyProfile()
-  };
+  const nextProfiles = providerId === 'worker'
+    ? { ...current.profiles, workerUrl: '' }
+    : { ...current.profiles, [providerId]: emptyProfile() };
 
   let nextActive = current.active;
   if (nextActive === providerId) {
-    const other = providerId === 'metered' ? 'cloudflare' : 'metered';
-    nextActive = isProfileConfigured(nextProfiles[other]) ? other : null;
+    nextActive = pickFallbackProvider(nextProfiles);
   }
 
   memoryTurnProfiles = nextProfiles;
@@ -296,12 +346,12 @@ export function deleteTurnProfile(providerId) {
  */
 export function setActiveTurnProvider(providerId) {
   const current = loadTurnState();
-  if (providerId !== 'metered' && providerId !== 'cloudflare') {
+  if (providerId !== 'worker' && providerId !== 'metered' && providerId !== 'cloudflare') {
     memoryTurnActive = null;
     writeStorageItem(TURN_ACTIVE_KEY, null);
     return loadTurnState();
   }
-  if (!isProfileConfigured(current.profiles[providerId])) {
+  if (!isProviderConfigured(current.profiles, providerId)) {
     return current;
   }
   memoryTurnActive = providerId;
@@ -314,11 +364,20 @@ export function setActiveTurnProvider(providerId) {
  */
 export function getActiveTurnConfig(fallbackSettings = null) {
   const state = loadTurnState();
+  if (state.active === 'worker' && isValidWorkerUrl(state.profiles.workerUrl)) {
+    return {
+      providerId: 'worker',
+      label: TURN_PROVIDERS.worker.label,
+      badgeLabel: TURN_PROVIDERS.worker.badgeLabel,
+      workerUrl: state.profiles.workerUrl
+    };
+  }
   if (state.active && isProfileConfigured(state.profiles[state.active])) {
     const profile = state.profiles[state.active];
     return {
       providerId: state.active,
       label: TURN_PROVIDERS[state.active].label,
+      badgeLabel: TURN_PROVIDERS[state.active].badgeLabel,
       url: profile.url,
       username: profile.username,
       credential: profile.credential
@@ -331,10 +390,30 @@ export function getActiveTurnConfig(fallbackSettings = null) {
     return {
       providerId,
       label: TURN_PROVIDERS[providerId].label,
+      badgeLabel: TURN_PROVIDERS[providerId].badgeLabel,
       url,
       username: String(fallbackSettings.turnUsername || '').trim(),
       credential: String(fallbackSettings.turnCredential || '').trim()
     };
+  }
+  return null;
+}
+
+/**
+ * Returns the first configured manual TURN profile (used as fallback when Worker fetch fails).
+ */
+export function getFallbackManualTurnConfig() {
+  const state = loadTurnState();
+  for (const id of ['cloudflare', 'metered']) {
+    if (isProfileConfigured(state.profiles[id])) {
+      return {
+        providerId: id,
+        label: TURN_PROVIDERS[id].label,
+        url: state.profiles[id].url,
+        username: state.profiles[id].username,
+        credential: state.profiles[id].credential
+      };
+    }
   }
   return null;
 }
@@ -368,10 +447,10 @@ export function resetSettings() {
 }
 
 /**
- * Removes saved TURN credentials from legacy settings AND both provider profiles.
+ * Removes saved TURN credentials from legacy settings AND all provider profiles.
  */
 export function clearTurnCredentials() {
-  memoryTurnProfiles = { metered: emptyProfile(), cloudflare: emptyProfile() };
+  memoryTurnProfiles = { workerUrl: '', metered: emptyProfile(), cloudflare: emptyProfile() };
   memoryTurnActive = null;
   writeStorageItem(TURN_PROFILES_KEY, null);
   writeStorageItem(TURN_ACTIVE_KEY, null);

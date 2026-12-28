@@ -3,6 +3,16 @@
 Tutte le modifiche rilevanti a **AirDeck** sono documentate in questo file.
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
+## [0.9.0] - 2026-12-28
+
+### Added
+- **Integrazione Cloudflare Worker per credenziali TURN automatiche:**
+  - Nuovo 3° tab **`Automatico (Worker URL)`** nel modale TURN (placeholder `https://airdeck-turn.debartoloa.workers.dev`), con pulsanti **Salva e usa questo**, **Testa endpoint** (mostra solo `"OK — credenziali ricevute"` o l'errore HTTP/rete) e **Cancella dati**.
+  - Persistenza in `localStorage` dentro `airdeck_turn_profiles.workerUrl`, lasciando intatti i profili manuali **Metered.ca** e **Cloudflare TURN**.
+  - Prima di inizializzare PeerJS in modalità **A distanza** con Worker attivo, `ConnectionManager` esegue `fetch(workerUrl)`, normalizza `data.iceServers ?? data` (sia oggetto singolo che array), unisce gli STUN di default senza duplicati e logga solo `"Credenziali TURN recuperate da Worker"` (zero credenziali in chiaro).
+  - Fallback automatico sul profilo manuale salvato o sugli STUN di default con avviso chiaro se il Worker non è raggiungibile.
+  - Badge verde in Home: **`TURN: Automatico (Worker)`**.
+
 ## [0.8.1] - 2026-12-28
 
 ### Fixed

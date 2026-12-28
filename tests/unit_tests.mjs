@@ -16,6 +16,8 @@ import {
   isNewerVersion,
   isNonSafariIOS,
   isValidRoomCode,
+  mergeIceServers,
+  normalizeIceServersResponse,
   normalizeRoomCode
 } from '../js/config.js';
 import { ConnectionManager } from '../js/connection.js';
@@ -31,6 +33,7 @@ import {
   loadTurnState,
   saveSettings,
   saveTurnProfile,
+  saveWorkerUrl,
   setActiveTurnProvider
 } from '../js/storage.js';
 import { decodeChunkPacket, encodeChunkPacket } from '../js/transfer.js';
@@ -96,8 +99,8 @@ class MockPeer extends MockEmitter {
 
 console.log('Running AirDeck unit tests...');
 
-await test('APP_VERSION is valid pre-release v0.8.1 and includes Cloudflare STUN default', () => {
-  assert.equal(APP_VERSION, '0.8.1');
+await test('APP_VERSION is valid pre-release v0.9.0 and includes Cloudflare STUN default', () => {
+  assert.equal(APP_VERSION, '0.9.0');
   assert.equal(DEFAULT_STUN_SERVERS.includes('stun:stun.cloudflare.com:3478'), true);
   assert.equal(DEFAULT_STUN_SERVERS.includes('stun:stun.l.google.com:19302'), true);
   assert.equal(MEDIA_ICE_GRACE_MS, 3000);
@@ -675,6 +678,41 @@ await test('extractCacheVersion and isNewerVersion detect available updates accu
   assert.equal(isNewerVersion('0.7.0', '0.7.0'), false);
   assert.equal(isNewerVersion('0.6.9', '0.7.0'), false);
   assert.equal(isNewerVersion('invalid', '0.7.0'), false);
+});
+
+await test('normalizeIceServersResponse and mergeIceServers handle single object and array without duplicate STUN', () => {
+  // Single object format returned by Cloudflare Worker
+  const single = normalizeIceServersResponse({
+    iceServers: {
+      urls: ['stun:stun.cloudflare.com:3478', 'turns:turn.cloudflare.com:5349?transport=tcp'],
+      username: 'u',
+      credential: 'p'
+    }
+  });
+  assert.equal(single.length, 1);
+
+  // Array format
+  const arr = normalizeIceServersResponse({
+    iceServers: [
+      { urls: 'stun:stun.cloudflare.com:3478' },
+      { urls: 'turns:turn.cloudflare.com:5349?transport=tcp', username: 'u', credential: 'p' }
+    ]
+  });
+  assert.equal(arr.length, 2);
+
+  // Merge deduplicates stun.cloudflare.com:3478
+  const merged = mergeIceServers(DEFAULT_STUN_SERVERS, single);
+  assert.equal(merged[0].urls.includes('stun:stun.cloudflare.com:3478'), false);
+  assert.equal(merged[0].urls.includes('stun:stun.l.google.com:19302'), true);
+  assert.equal(merged.length, 2);
+
+  // saveWorkerUrl persists independently with badge label
+  clearTurnCredentials();
+  saveWorkerUrl('https://airdeck-turn.debartoloa.workers.dev', true);
+  const active = getActiveTurnConfig();
+  assert.equal(active.providerId, 'worker');
+  assert.equal(active.badgeLabel, 'TURN: Automatico (Worker)');
+  clearTurnCredentials();
 });
 
 console.log(`All ${passed} unit tests passed.`);
