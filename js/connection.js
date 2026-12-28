@@ -23,7 +23,7 @@ import {
   normalizeRoomCode
 } from './config.js';
 import { ConnectionState } from './fsm.js';
-import { hasValidTurnConfig } from './storage.js';
+import { getActiveTurnConfig, hasValidTurnConfig } from './storage.js';
 
 const TRANSIENT_SIGNALING_ERROR_TYPES = new Set([
   'network',
@@ -248,12 +248,15 @@ export class ConnectionManager {
         servers.push({ urls: stunUrls });
       }
     }
-    // Only attach user-provided TURN credentials when "A distanza" ('relay') mode is selected
-    if (this.settings.connectionMode === 'relay' && hasValidTurnConfig(this.settings)) {
-      const turnEntry = { urls: this.settings.turnUrl.trim() };
-      if (this.settings.turnUsername) turnEntry.username = this.settings.turnUsername;
-      if (this.settings.turnCredential) turnEntry.credential = this.settings.turnCredential;
-      servers.push(turnEntry);
+    // Only attach active user-provided TURN profile when "A distanza" ('relay') mode is selected
+    if (this.settings.connectionMode === 'relay') {
+      const activeTurn = getActiveTurnConfig(this.settings);
+      if (activeTurn && activeTurn.url) {
+        const turnEntry = { urls: activeTurn.url };
+        if (activeTurn.username) turnEntry.username = activeTurn.username;
+        if (activeTurn.credential) turnEntry.credential = activeTurn.credential;
+        servers.push(turnEntry);
+      }
     }
     return servers;
   }
@@ -518,12 +521,17 @@ export class ConnectionManager {
 
   _resolveRequestedPolicy() {
     const mode = this.settings.connectionMode;
-    const hasTurn = hasValidTurnConfig(this.settings);
-    this.logger.info('TURN', `TURN personalizzato attivo: ${hasTurn && mode === 'relay' ? 'sì' : 'no'}`);
     if (mode === 'relay') {
+      const activeTurn = getActiveTurnConfig(this.settings);
+      const hasTurn = Boolean(activeTurn);
+      this.logger.info(
+        'TURN',
+        hasTurn ? `TURN attivo: ${activeTurn.label}` : 'TURN attivo: nessun provider configurato'
+      );
       // Always allow WebRTC P2P fallback when user has not configured TURN credentials yet
       return { ok: true, policy: 'all', hasTurn };
     }
+    this.logger.info('TURN', 'TURN attivo: disattivato (modalità Vicino)');
     return { ok: true, policy: 'all', hasTurn: false };
   }
 

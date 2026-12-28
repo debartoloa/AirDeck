@@ -1,5 +1,5 @@
 /**
- * AirDeck Main Entrypoint (v0.7.0).
+ * AirDeck Main Entrypoint (v0.8.0).
  * Wires Service Worker (with auto-update check), WakeLock, FSM, ConnectionManager, TransferManager, ScreenManager, and UI.
  */
 import {

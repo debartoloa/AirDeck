@@ -22,7 +22,17 @@ import { ConnectionManager } from '../js/connection.js';
 import { ConnectionFSM, ConnectionState, DiagnosticLogger } from '../js/fsm.js';
 import { decodeOfflineSdp, encodeOfflineSdp, waitForIceGatheringComplete } from '../js/offlinePeer.js';
 import { ScreenManager, combineMediaStreams, formatElapsedTimer } from '../js/screen.js';
-import { clearTurnCredentials, hasValidTurnConfig, loadSettings, saveSettings } from '../js/storage.js';
+import {
+  clearTurnCredentials,
+  deleteTurnProfile,
+  getActiveTurnConfig,
+  hasValidTurnConfig,
+  loadSettings,
+  loadTurnState,
+  saveSettings,
+  saveTurnProfile,
+  setActiveTurnProvider
+} from '../js/storage.js';
 import { decodeChunkPacket, encodeChunkPacket } from '../js/transfer.js';
 
 let passed = 0;
@@ -86,8 +96,8 @@ class MockPeer extends MockEmitter {
 
 console.log('Running AirDeck unit tests...');
 
-await test('APP_VERSION is valid pre-release v0.7.0 and includes Cloudflare STUN default', () => {
-  assert.equal(APP_VERSION, '0.7.0');
+await test('APP_VERSION is valid pre-release v0.8.0 and includes Cloudflare STUN default', () => {
+  assert.equal(APP_VERSION, '0.8.0');
   assert.equal(DEFAULT_STUN_SERVERS.includes('stun:stun.cloudflare.com:3478'), true);
   assert.equal(DEFAULT_STUN_SERVERS.includes('stun:stun.l.google.com:19302'), true);
   assert.equal(MEDIA_ICE_GRACE_MS, 3000);
@@ -588,19 +598,24 @@ await test('storage migrates legacy modes to direct and clears TURN credentials 
   assert.equal(remoteMode.connectionMode, 'relay');
 });
 
-await test('ConnectionManager logs only TURN enabled status without leaking credentials', () => {
+await test('ConnectionManager logs only TURN provider label without leaking credentials', () => {
+  clearTurnCredentials();
   const logger = new DiagnosticLogger(50);
   const fsm = new ConnectionFSM(logger);
   const secretPass = 'super-secret-turn-pass-123';
+
+  saveTurnProfile('cloudflare', {
+    url: 'turns:turn.cloudflare.com:5349?transport=tcp',
+    username: 'cf-alice',
+    credential: secretPass
+  }, true);
+
   const cm = new ConnectionManager({
     fsm,
     logger,
     settings: {
       ...loadSettings(),
-      connectionMode: 'relay',
-      turnUrl: 'turn:relay.example.com:3478',
-      turnUsername: 'alice',
-      turnCredential: secretPass
+      connectionMode: 'relay'
     }
   });
 
@@ -610,10 +625,45 @@ await test('ConnectionManager logs only TURN enabled status without leaking cred
   assert.equal(policy.hasTurn, true);
 
   const logText = logger.exportText();
-  assert.equal(logText.includes('TURN personalizzato attivo: sì'), true);
+  assert.equal(logText.includes('TURN attivo: Cloudflare'), true);
   assert.equal(logText.includes(secretPass), false);
-  assert.equal(logText.includes('relay.example.com'), false);
+  assert.equal(logText.includes('cf-alice'), false);
+  assert.equal(logText.includes('turn.cloudflare.com'), false);
   cm.destroy();
+  clearTurnCredentials();
+});
+
+await test('storage manages independent Metered.ca and Cloudflare TURN profiles', () => {
+  clearTurnCredentials();
+  saveTurnProfile('metered', {
+    url: 'turns:a.relay.metered.ca:443?transport=tcp',
+    username: 'm-user',
+    credential: 'm-pass'
+  }, true);
+  saveTurnProfile('cloudflare', {
+    url: 'turns:turn.cloudflare.com:5349?transport=tcp',
+    username: 'cf-user',
+    credential: 'cf-pass'
+  }, false);
+
+  let state = loadTurnState();
+  assert.equal(state.configured.metered, true);
+  assert.equal(state.configured.cloudflare, true);
+  assert.equal(state.active, 'metered');
+  assert.equal(getActiveTurnConfig().label, 'Metered.ca');
+
+  // Switch active provider with one click
+  state = setActiveTurnProvider('cloudflare');
+  assert.equal(state.active, 'cloudflare');
+  assert.equal(getActiveTurnConfig().label, 'Cloudflare');
+
+  // Deleting active falls back cleanly to the other saved profile
+  state = deleteTurnProfile('cloudflare');
+  assert.equal(state.configured.cloudflare, false);
+  assert.equal(state.configured.metered, true);
+  assert.equal(state.active, 'metered');
+
+  clearTurnCredentials();
 });
 
 await test('extractCacheVersion and isNewerVersion detect available updates accurately', () => {

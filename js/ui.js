@@ -5,7 +5,15 @@
 import { APP_VERSION, buildRoomUrl, detectDeviceProfile, formatBytes, formatSpeed, isNonSafariIOS, normalizeRoomCode } from './config.js';
 import { ConnectionState } from './fsm.js';
 import { OfflinePeer } from './offlinePeer.js';
-import { clearTurnCredentials, hasValidTurnConfig } from './storage.js';
+import {
+  TURN_PROVIDERS,
+  clearTurnCredentials,
+  deleteTurnProfile,
+  getActiveTurnConfig,
+  loadTurnState,
+  saveTurnProfile,
+  setActiveTurnProvider
+} from './storage.js';
 
 const MODE_LABELS = {
   direct: 'Vicino',
@@ -99,14 +107,23 @@ export class AirDeckUI {
       modeGrid: document.getElementById('connection-mode-grid'),
       remoteTurnPanel: document.getElementById('remote-turn-panel'),
       remoteTurnMissingWarning: document.getElementById('remote-turn-missing-warning'),
-      remoteTurnDetails: document.getElementById('remote-turn-details'),
       remoteTurnStatusPill: document.getElementById('remote-turn-status-pill'),
-      quickTurnUrl: document.getElementById('quick-turn-url'),
-      quickTurnUser: document.getElementById('quick-turn-user'),
-      quickTurnPass: document.getElementById('quick-turn-pass'),
-      btnQuickSaveTurn: document.getElementById('btn-quick-save-turn'),
-      btnQuickClearTurn: document.getElementById('btn-quick-clear-turn'),
-      quickTurnFeedback: document.getElementById('quick-turn-feedback'),
+      btnOpenTurnModal: document.getElementById('btn-open-turn-modal'),
+      homeTurnSwitcher: document.getElementById('home-turn-switcher'),
+      turnModalBackdrop: document.getElementById('turn-modal-backdrop'),
+      btnCloseTurnModal: document.getElementById('btn-close-turn-modal'),
+      turnTabMetered: document.getElementById('turn-tab-metered'),
+      turnTabCloudflare: document.getElementById('turn-tab-cloudflare'),
+      turnTabBadgeMetered: document.getElementById('turn-tab-badge-metered'),
+      turnTabBadgeCloudflare: document.getElementById('turn-tab-badge-cloudflare'),
+      modalTurnSwitcher: document.getElementById('modal-turn-switcher'),
+      modalTurnUrl: document.getElementById('modal-turn-url'),
+      modalTurnUser: document.getElementById('modal-turn-user'),
+      modalTurnPass: document.getElementById('modal-turn-pass'),
+      btnModalSaveTurn: document.getElementById('btn-modal-save-turn'),
+      btnModalDeleteTurn: document.getElementById('btn-modal-delete-turn'),
+      modalTurnFeedback: document.getElementById('modal-turn-feedback'),
+      modalTurnDocsLink: document.getElementById('modal-turn-docs-link'),
       onlinePairingLayout: document.getElementById('online-pairing-layout'),
       offlinePairingCard: document.getElementById('offline-pairing-card'),
       btnOfflineReset: document.getElementById('btn-offline-reset'),
@@ -364,47 +381,123 @@ export class AirDeckUI {
   }
 
   _bindQuickTurnControls() {
-    this.el.btnQuickSaveTurn.addEventListener('click', () => {
-      const turnUrl = this.el.quickTurnUrl.value.trim();
-      const turnUsername = this.el.quickTurnUser.value.trim();
-      const turnCredential = this.el.quickTurnPass.value.trim();
+    this.activeModalProvider = 'metered';
 
-      if (turnUrl && !/^turns?:.+/i.test(turnUrl)) {
+    const openModal = () => {
+      const turnState = loadTurnState();
+      this.activeModalProvider = turnState.active || 'metered';
+      this._renderTurnModalTab(this.activeModalProvider);
+      this.el.modalTurnFeedback.classList.add('hidden');
+      this.el.turnModalBackdrop.classList.remove('hidden');
+    };
+
+    const closeModal = () => {
+      this.el.turnModalBackdrop.classList.add('hidden');
+    };
+
+    this.el.btnOpenTurnModal.addEventListener('click', openModal);
+    this.el.btnCloseTurnModal.addEventListener('click', closeModal);
+    this.el.turnModalBackdrop.addEventListener('click', (event) => {
+      if (event.target === this.el.turnModalBackdrop) closeModal();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !this.el.turnModalBackdrop.classList.contains('hidden')) {
+        closeModal();
+      }
+    });
+
+    for (const tabBtn of [this.el.turnTabMetered, this.el.turnTabCloudflare]) {
+      tabBtn.addEventListener('click', () => {
+        const provider = tabBtn.dataset.provider;
+        if (!provider) return;
+        this.activeModalProvider = provider;
+        this._renderTurnModalTab(provider);
+        this.el.modalTurnFeedback.classList.add('hidden');
+      });
+    }
+
+    const switchProvider = (providerId) => {
+      setActiveTurnProvider(providerId);
+      this.applySettingsToUI(this.settings);
+      this._renderTurnModalTab(this.activeModalProvider);
+      this.connectionManager.reinitializeWithSettings(this.settings);
+    };
+
+    const switchButtons = Array.from(document.querySelectorAll('.turn-quick-switch .switch-pill'));
+    for (const btn of switchButtons) {
+      btn.addEventListener('click', () => {
+        const provider = btn.dataset.provider;
+        if (!provider) return;
+        switchProvider(provider);
+      });
+    }
+
+    this.el.btnModalSaveTurn.addEventListener('click', () => {
+      const providerId = this.activeModalProvider;
+      const url = this.el.modalTurnUrl.value.trim();
+      const username = this.el.modalTurnUser.value.trim();
+      const credential = this.el.modalTurnPass.value.trim();
+
+      if (!/^turns?:.+/i.test(url)) {
         this._showInlineFeedback(
-          this.el.quickTurnFeedback,
+          this.el.modalTurnFeedback,
           'URL TURN non valido: deve iniziare con turn: o turns:',
           true
         );
         return;
       }
 
-      this.settings = this.onSaveSettings({
-        turnUrl,
-        turnUsername,
-        turnCredential
-      });
+      saveTurnProfile(providerId, { url, username, credential }, true);
       this.applySettingsToUI(this.settings);
-      this.connectionManager.reinitializeWithSettings(this.settings);
-
-      const hasTurn = hasValidTurnConfig(this.settings);
-      this._showInlineFeedback(
-        this.el.quickTurnFeedback,
-        hasTurn ? 'Credenziali TURN salvate in localStorage.' : 'Configurazione TURN aggiornata (nessun URL valido).',
-        !hasTurn
-      );
-    });
-
-    this.el.btnQuickClearTurn.addEventListener('click', () => {
-      this.settings = clearTurnCredentials();
-      this.connectionManager.updateSettings(this.settings);
-      this.applySettingsToUI(this.settings);
+      this._renderTurnModalTab(providerId);
       this.connectionManager.reinitializeWithSettings(this.settings);
       this._showInlineFeedback(
-        this.el.quickTurnFeedback,
-        'Credenziali TURN rimosse dal browser.',
+        this.el.modalTurnFeedback,
+        `Profilo ${TURN_PROVIDERS[providerId].label} salvato e attivato.`,
         false
       );
     });
+
+    this.el.btnModalDeleteTurn.addEventListener('click', () => {
+      const providerId = this.activeModalProvider;
+      deleteTurnProfile(providerId);
+      this.applySettingsToUI(this.settings);
+      this._renderTurnModalTab(providerId);
+      this.connectionManager.reinitializeWithSettings(this.settings);
+      this._showInlineFeedback(
+        this.el.modalTurnFeedback,
+        `Dati ${TURN_PROVIDERS[providerId].label} rimossi dal browser.`,
+        false
+      );
+    });
+  }
+
+  _renderTurnModalTab(providerId) {
+    const turnState = loadTurnState();
+    const providerMeta = TURN_PROVIDERS[providerId] || TURN_PROVIDERS.metered;
+    const saved = turnState.profiles[providerId] || { url: '', username: '', credential: '' };
+
+    this.el.turnTabMetered.classList.toggle('active', providerId === 'metered');
+    this.el.turnTabMetered.setAttribute('aria-selected', String(providerId === 'metered'));
+    this.el.turnTabCloudflare.classList.toggle('active', providerId === 'cloudflare');
+    this.el.turnTabCloudflare.setAttribute('aria-selected', String(providerId === 'cloudflare'));
+
+    this.el.turnTabBadgeMetered.classList.toggle('hidden', !turnState.configured.metered);
+    this.el.turnTabBadgeCloudflare.classList.toggle('hidden', !turnState.configured.cloudflare);
+
+    this.el.modalTurnUrl.value = saved.url || providerMeta.defaultUrl;
+    this.el.modalTurnUrl.placeholder = providerMeta.defaultUrl;
+    this.el.modalTurnUser.value = saved.username || '';
+    this.el.modalTurnPass.value = saved.credential || '';
+    this.el.modalTurnDocsLink.href = providerMeta.docsUrl;
+    this.el.modalTurnDocsLink.textContent = `Apri ${providerMeta.label}`;
+
+    const bothSaved = turnState.configured.metered && turnState.configured.cloudflare;
+    this.el.modalTurnSwitcher.classList.toggle('hidden', !bothSaved);
+    const modalPills = Array.from(this.el.modalTurnSwitcher.querySelectorAll('.switch-pill'));
+    for (const pill of modalPills) {
+      pill.classList.toggle('active', pill.dataset.provider === turnState.active);
+    }
   }
 
   _setOfflineFeedback(message, isError = false) {
@@ -835,17 +928,24 @@ export class AirDeckUI {
     }
 
     const isRemote = settings.connectionMode === 'relay';
-    const hasTurn = hasValidTurnConfig(settings);
+    const turnState = loadTurnState();
+    const activeTurn = getActiveTurnConfig(settings);
+    const hasTurn = Boolean(activeTurn);
+    const bothSaved = turnState.configured.metered && turnState.configured.cloudflare;
+
     this.el.remoteTurnPanel.classList.toggle('hidden', !isRemote);
     this.el.remoteTurnMissingWarning.classList.toggle('hidden', !(isRemote && !hasTurn));
-    this.el.remoteTurnStatusPill.textContent = hasTurn ? 'Configurato' : 'Non configurato';
-    if (isRemote && !hasTurn) {
-      this.el.remoteTurnDetails.open = true;
-    }
+    this.el.remoteTurnStatusPill.textContent = hasTurn
+      ? `Attivo: ${activeTurn.label}`
+      : 'TURN non configurato';
+    this.el.remoteTurnStatusPill.classList.toggle('is-active', hasTurn);
+    this.el.remoteTurnStatusPill.classList.toggle('is-none', !hasTurn);
 
-    this.el.quickTurnUrl.value = settings.turnUrl;
-    this.el.quickTurnUser.value = settings.turnUsername;
-    this.el.quickTurnPass.value = settings.turnCredential;
+    this.el.homeTurnSwitcher.classList.toggle('hidden', !(isRemote && bothSaved));
+    const homePills = Array.from(this.el.homeTurnSwitcher.querySelectorAll('.switch-pill'));
+    for (const pill of homePills) {
+      pill.classList.toggle('active', pill.dataset.provider === turnState.active);
+    }
 
     const isOffline = settings.connectionMode === 'offline';
     this.el.onlinePairingLayout.classList.toggle('hidden', isOffline);

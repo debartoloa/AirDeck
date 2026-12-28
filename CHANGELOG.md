@@ -3,6 +3,15 @@
 Tutte le modifiche rilevanti a **AirDeck** sono documentate in questo file.
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
+## [0.8.0] - 2026-12-28
+
+### Changed
+- **Modale multi-provider TURN (`Metered.ca` & `Cloudflare TURN`) in `localStorage`:**
+  - Pulita la Home (modalità **A distanza**): rimosso il form espanso e sostituito con una singola riga compatta con badge di stato (*"TURN non configurato"* / *"Attivo: Metered.ca"* / *"Attivo: Cloudflare"*) e pulsante **`Configura accesso remoto`**.
+  - Aggiunto modale con 2 tab indipendenti (**Metered.ca** pre-compilato con `turns:a.relay.metered.ca:443?transport=tcp` e **Cloudflare TURN** pre-compilato con `turns:turn.cloudflare.com:5349?transport=tcp`), pulsanti **Salva e usa questo** e **Cancella dati**, persistenza separata in `airdeck_turn_profiles` e `airdeck_turn_active`.
+  - Quando entrambi i profili sono salvati, consente il cambio provider con un solo clic sia nel modale che nella Home.
+  - Migrazione automatica delle credenziali TURN legacy nel profilo corrispondente e privacy nei log della scheda **Tecnico** (loggato solo `"TURN attivo: Metered.ca"` / `"TURN attivo: Cloudflare"`).
+
 ## [0.7.0] - 2026-12-28
 
 ### Added
