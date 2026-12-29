@@ -99,8 +99,8 @@ class MockPeer extends MockEmitter {
 
 console.log('Running AirDeck unit tests...');
 
-await test('APP_VERSION is valid pre-release v0.10.0 and includes Cloudflare STUN default', () => {
-  assert.equal(APP_VERSION, '0.10.0');
+await test('APP_VERSION is valid pre-release v0.11.0 and includes Cloudflare STUN default', () => {
+  assert.equal(APP_VERSION, '0.11.0');
   assert.equal(DEFAULT_STUN_SERVERS.includes('stun:stun.cloudflare.com:3478'), true);
   assert.equal(DEFAULT_STUN_SERVERS.includes('stun:stun.l.google.com:19302'), true);
   assert.equal(MEDIA_ICE_GRACE_MS, 3000);
@@ -586,10 +586,13 @@ await test('ConnectionManager integrates OfflinePeer RTCDataChannel seamlessly',
   cm.destroy();
 });
 
-await test('storage migrates legacy modes to direct and clears TURN credentials cleanly', () => {
-  const migrated = saveSettings({ connectionMode: 'auto', turnUrl: 'turn:example.com:3478', turnUsername: 'u', turnCredential: 'p' });
-  assert.equal(migrated.connectionMode, 'direct');
-  assert.equal(hasValidTurnConfig(migrated), true);
+await test('storage preserves auto mode, migrates offline to auto, and clears TURN credentials cleanly', () => {
+  const autoSaved = saveSettings({ connectionMode: 'auto', turnUrl: 'turn:example.com:3478', turnUsername: 'u', turnCredential: 'p' });
+  assert.equal(autoSaved.connectionMode, 'auto');
+  assert.equal(hasValidTurnConfig(autoSaved), true);
+
+  const migratedOffline = saveSettings({ connectionMode: 'offline' });
+  assert.equal(migratedOffline.connectionMode, 'auto');
 
   const cleared = clearTurnCredentials();
   assert.equal(cleared.turnUrl, '');
@@ -749,6 +752,129 @@ await test('ScreenManager toggleFullscreen uses native requestFullscreen and fal
   assert.equal(requested, true);
   assert.equal(nativeEntered, true);
   sm.destroy();
+});
+
+await test('ConnectionManager.joinRoom sets roomCode ONLY after DataChannel opens (not on failed join)', () => {
+  const prevPeer = globalThis.Peer;
+  let lastPeer = null;
+  let lastConn = null;
+  globalThis.Peer = class extends MockPeer {
+    constructor(id) {
+      super(id);
+      lastPeer = this;
+    }
+    connect(targetId) {
+      lastConn = super.connect(targetId);
+      return lastConn;
+    }
+  };
+
+  try {
+    const logger = new DiagnosticLogger(50);
+    const fsm = new ConnectionFSM(logger);
+    const roomEvents = [];
+    const cm = new ConnectionManager({
+      fsm,
+      logger,
+      settings: { ...loadSettings(), connectionMode: 'direct' },
+      onEvent: (type, payload) => {
+        if (type === 'room') roomEvents.push(payload);
+      }
+    });
+
+    // Host starts with its own room
+    cm.startHost('HOST22');
+    lastPeer.emit('open', 'airdeck-room-HOST22');
+    assert.equal(cm.getRoomCode(), 'HOST22');
+
+    // Attempt to join another room that fails (peer-unavailable)
+    cm.joinRoom('PEER99');
+    assert.equal(cm.getRoomCode(), 'HOST22'); // Must NOT overwrite own roomCode yet
+    assert.equal(roomEvents.some((e) => e.roomCode === 'PEER99'), false);
+
+    lastPeer.emit('error', { type: 'peer-unavailable', message: 'Peer not found' });
+    assert.equal(fsm.getState(), ConnectionState.ERROR);
+    assert.equal(cm.getRoomCode(), 'HOST22'); // Still own roomCode after failure
+
+    // Now join succeeds: roomCode updates ONLY when DataChannel opens
+    cm.joinRoom('PEER99');
+    assert.equal(cm.getRoomCode(), 'HOST22');
+    lastPeer.emit('open', 'airdeck-guest-abc');
+    assert.equal(cm.getRoomCode(), 'HOST22');
+    lastConn.open = true;
+    lastConn.emit('open');
+
+    assert.equal(fsm.getState(), ConnectionState.CONNECTED);
+    assert.equal(cm.getRoomCode(), 'PEER99');
+    assert.equal(roomEvents.at(-1).roomCode, 'PEER99');
+
+    cm.destroy();
+  } finally {
+    globalThis.Peer = prevPeer;
+  }
+});
+
+await test('ConnectionManager AUTO mode tries local/P2P first then falls back automatically to TURN', async () => {
+  const prevPeer = globalThis.Peer;
+  const createdOpts = [];
+  const peers = [];
+  globalThis.Peer = class extends MockPeer {
+    constructor(id, opts) {
+      super(id);
+      createdOpts.push(opts);
+      peers.push(this);
+    }
+  };
+
+  clearTurnCredentials();
+  saveTurnProfile('metered', {
+    url: 'turns:a.relay.metered.ca:443?transport=tcp',
+    username: 'u-auto',
+    credential: 'p-auto'
+  }, true);
+
+  try {
+    const logger = new DiagnosticLogger(50);
+    const fsm = new ConnectionFSM(logger);
+    const states = [];
+    fsm.subscribe((snap) => states.push(snap.state));
+
+    const cm = new ConnectionManager({
+      fsm,
+      logger,
+      settings: { ...loadSettings(), connectionMode: 'auto' },
+      autoDirectTimeoutMs: 30
+    });
+
+    cm.joinRoom('AUTO77');
+
+    // Phase 1: direct/local attempt (no TURN attached, policy = all)
+    assert.equal(fsm.getState(), ConnectionState.CONNECTING_DIRECT);
+    assert.equal(createdOpts.length, 1);
+    assert.equal(createdOpts[0].config.iceTransportPolicy, 'all');
+    assert.equal(
+      createdOpts[0].config.iceServers.some((s) => String(s.urls).startsWith('turn')),
+      false
+    );
+
+    // Wait for fast local timeout to trigger automatic TURN fallback
+    await new Promise((r) => setTimeout(r, 60));
+
+    // Phase 2: fallback to relay with TURN server
+    assert.equal(states.includes(ConnectionState.FALLBACK_RELAY), true);
+    assert.equal(fsm.getState(), ConnectionState.CONNECTING_RELAY);
+    assert.equal(createdOpts.length, 2);
+    assert.equal(createdOpts[1].config.iceTransportPolicy, 'relay');
+    assert.equal(
+      createdOpts[1].config.iceServers.some((s) => s.urls === 'turns:a.relay.metered.ca:443?transport=tcp'),
+      true
+    );
+
+    cm.destroy();
+  } finally {
+    globalThis.Peer = prevPeer;
+    clearTurnCredentials();
+  }
 });
 
 console.log(`All ${passed} unit tests passed.`);

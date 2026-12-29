@@ -1,4 +1,4 @@
-# AirDeck Architecture (`v0.10.0`)
+# AirDeck Architecture (`v0.11.0`)
 
 AirDeck is a **Zero-Build Progressive Web App (PWA)** written in pure HTML5, CSS3, and Vanilla ES6+ Modules. It runs directly in any modern browser or GitHub Pages subpath with no compilation step or bundler.
 
@@ -67,10 +67,11 @@ stateDiagram-v2
 
 ## 3. Hybrid Connection Layer & Multi-Provider TURN
 
-`ConnectionManager` (`js/connection.js`) and `storage.js` expose two clean user-facing modes:
+`ConnectionManager` (`js/connection.js`) and `storage.js` expose three user-facing modes:
 
 | Mode | Stored Key | `iceServers` Strategy |
 | :--- | :--- | :--- |
+| **Auto** *(default)* | `auto` | Host advertises STUN + TURN (`policy: 'all'`). Guest tries **local/P2P first** (STUN-only, `6s` timeout); on timeout or ICE failure, automatically transitions via `FALLBACK_RELAY -> CONNECTING_RELAY` (`policy: 'relay'`) using the active TURN profile. |
 | **Nearby** | `direct` | Uses default public STUN servers (`stun:stun.cloudflare.com:3478`, `stun:stun.l.google.com:19302`, `stun:stun1.l.google.com:19302`). |
 | **Remote** | `relay` | Fetches dynamic ICE credentials from the active **Cloudflare Worker** URL or reads the saved **Metered.ca** profile from `localStorage`. Falls back cleanly to STUN if unavailable. |
 
@@ -144,5 +145,5 @@ Fullscreen state stays synchronized across both controls via `fullscreenchange`,
 ## 6. PWA Shell & Automatic Update Controller
 
 - **Isolated Scope:** `manifest.json` declares `"id": "/AirDeck/"`, `"start_url": "/AirDeck/"`, and `"scope": "/AirDeck/"` so multiple PWAs hosted on the same `github.io` origin never conflict.
-- **Service Worker (`sw.js`):** Network-First strategy with version-locked `CACHE_NAME = 'airdeck-v0.10.0'`, offline app-shell precache (including best-effort CDN caching via `Promise.allSettled`), old-cache cleanup on `activate`, and explicit `SKIP_WAITING` message handling.
+- **Service Worker (`sw.js`):** Network-First strategy with version-locked `CACHE_NAME = 'airdeck-v0.11.0'`, offline app-shell precache (including best-effort CDN caching via `Promise.allSettled`), old-cache cleanup on `activate`, and explicit `SKIP_WAITING` message handling.
 - **Update Controller (`createUpdateController()` in `js/app.js`):** checks `registration.update()` on load, on `visibilitychange` (5-minute throttle), and every 30 minutes, comparing remote `CACHE_NAME` (`cache: 'no-store'`) against `APP_VERSION`. Displays a non-blocking **"Update available — Update now"** banner (never forces a reload mid-transfer).

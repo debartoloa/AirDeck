@@ -80,7 +80,7 @@ function createDefaultSettings() {
   const profile = detectDeviceProfile();
   return {
     deviceName: profile.name,
-    connectionMode: 'direct',    // 'direct' (Vicino) | 'relay' (A distanza)
+    connectionMode: 'auto',      // 'auto' (Locale -> TURN) | 'direct' (Vicino) | 'relay' (A distanza)
     signalingMode: 'default',    // 'default' | 'custom'
     signalingHost: '',
     signalingPort: 443,
@@ -100,12 +100,12 @@ function normalizeSettings(raw) {
   const defaults = createDefaultSettings();
   const merged = { ...defaults, ...(raw && typeof raw === 'object' ? raw : {}) };
 
-  // Migrate legacy modes ('auto', 'offline') cleanly to 'direct' (Vicino)
-  if (merged.connectionMode === 'auto' || merged.connectionMode === 'offline') {
-    merged.connectionMode = 'direct';
+  // Migrate legacy 'offline' mode cleanly to 'auto'
+  if (merged.connectionMode === 'offline') {
+    merged.connectionMode = 'auto';
   }
-  if (!['direct', 'relay'].includes(merged.connectionMode)) {
-    merged.connectionMode = 'direct';
+  if (!['auto', 'direct', 'relay'].includes(merged.connectionMode)) {
+    merged.connectionMode = 'auto';
   }
   if (!['default', 'custom'].includes(merged.signalingMode)) {
     merged.signalingMode = 'default';

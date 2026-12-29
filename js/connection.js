@@ -12,6 +12,7 @@
  */
 import {
   APP_VERSION,
+  AUTO_DIRECT_TIMEOUT_MS,
   DIRECT_CONNECT_TIMEOUT_MS,
   GUEST_PREFIX,
   RELAY_CONNECT_TIMEOUT_MS,
@@ -128,7 +129,14 @@ function classifyPeerError(err, mode) {
 }
 
 export class ConnectionManager {
-  constructor({ fsm, logger, settings, onEvent, retryDelaysMs = SIGNALING_RETRY_DELAYS_MS }) {
+  constructor({
+    fsm,
+    logger,
+    settings,
+    onEvent,
+    retryDelaysMs = SIGNALING_RETRY_DELAYS_MS,
+    autoDirectTimeoutMs = AUTO_DIRECT_TIMEOUT_MS
+  }) {
     this.fsm = fsm;
     this.logger = logger;
     this.settings = settings;
@@ -136,6 +144,9 @@ export class ConnectionManager {
     this.retryDelaysMs = Array.isArray(retryDelaysMs) && retryDelaysMs.length > 0
       ? retryDelaysMs
       : SIGNALING_RETRY_DELAYS_MS;
+    this.autoDirectTimeoutMs = typeof autoDirectTimeoutMs === 'number' && autoDirectTimeoutMs > 0
+      ? autoDirectTimeoutMs
+      : AUTO_DIRECT_TIMEOUT_MS;
 
     this.peer = null;
     this.dataConn = null;
@@ -143,6 +154,8 @@ export class ConnectionManager {
     this.offlinePeer = null;
     this.offlineModeActive = false;
     this.roomCode = '';
+    this.hostRoomCode = '';
+    this.pendingJoinCode = '';
     this.role = 'host'; // 'host' | 'guest'
     this.activeTransportPolicy = 'all'; // 'all' | 'relay'
     this.remotePeerInfo = null;
@@ -276,7 +289,7 @@ export class ConnectionManager {
     return 'PeerJS Cloud (default)';
   }
 
-  _buildIceServers(policy) {
+  _buildIceServers(policy, includeTurn = true) {
     const servers = [];
     if (policy !== 'relay') {
       const stunUrls = Array.isArray(this.settings.stunUrls) ? this.settings.stunUrls : [];
@@ -284,8 +297,8 @@ export class ConnectionManager {
         servers.push({ urls: stunUrls });
       }
     }
-    // Only attach active manual TURN profile when "A distanza" ('relay') mode is selected
-    if (this.settings.connectionMode === 'relay') {
+    const modeAllowsTurn = this.settings.connectionMode === 'relay' || this.settings.connectionMode === 'auto';
+    if (includeTurn && modeAllowsTurn) {
       const activeTurn = getActiveTurnConfig(this.settings);
       if (activeTurn && activeTurn.providerId !== 'worker' && activeTurn.url) {
         const turnEntry = { urls: activeTurn.url };
@@ -301,12 +314,13 @@ export class ConnectionManager {
    * Resolves final iceServers list, fetching automatically from Worker when selected.
    * Falls back cleanly to a saved manual TURN profile or default STUN on Worker error.
    */
-  async _resolveIceServersAsync(policy) {
+  async _resolveIceServersAsync(policy, includeTurn = true) {
     const defaultStunUrls = policy !== 'relay' && Array.isArray(this.settings.stunUrls)
       ? this.settings.stunUrls
       : [];
 
-    if (this.settings.connectionMode !== 'relay') {
+    const modeAllowsTurn = this.settings.connectionMode === 'relay' || this.settings.connectionMode === 'auto';
+    if (!includeTurn || !modeAllowsTurn) {
       return defaultStunUrls.length > 0 ? [{ urls: defaultStunUrls }] : [];
     }
 
@@ -343,7 +357,7 @@ export class ConnectionManager {
     }
 
     this._emit('turn-worker-status', { ok: true, message: '' });
-    return this._buildIceServers(policy);
+    return this._buildIceServers(policy, true);
   }
 
   _buildPeerOptions(policy, iceServersOverride = null) {
@@ -608,22 +622,24 @@ export class ConnectionManager {
 
   _resolveRequestedPolicy() {
     const mode = this.settings.connectionMode;
-    if (mode === 'relay') {
+    if (mode === 'relay' || mode === 'auto') {
       const activeTurn = getActiveTurnConfig(this.settings);
       const hasTurn = Boolean(activeTurn);
       this.logger.info(
         'TURN',
-        hasTurn ? `TURN attivo: ${activeTurn.label}` : 'TURN attivo: nessun provider configurato'
+        hasTurn
+          ? `TURN attivo: ${activeTurn.label}${mode === 'auto' ? ' (fallback automatico)' : ''}`
+          : `TURN attivo: nessun provider configurato${mode === 'auto' ? ' (Auto solo rete locale)' : ''}`
       );
-      // Always allow WebRTC P2P fallback when user has not configured TURN credentials yet
       return { ok: true, policy: 'all', hasTurn };
     }
     this.logger.info('TURN', 'TURN attivo: disattivato (modalità Vicino)');
     return { ok: true, policy: 'all', hasTurn: false };
   }
 
-  _needsAsyncWorkerFetch() {
-    if (this.settings.connectionMode !== 'relay') return false;
+  _needsAsyncWorkerFetch(includeTurn = true) {
+    if (!includeTurn) return false;
+    if (this.settings.connectionMode !== 'relay' && this.settings.connectionMode !== 'auto') return false;
     const activeTurn = getActiveTurnConfig(this.settings);
     return Boolean(activeTurn && activeTurn.providerId === 'worker' && activeTurn.workerUrl);
   }
@@ -645,7 +661,9 @@ export class ConnectionManager {
     this._teardownPeer();
 
     this.role = 'host';
-    this.roomCode = normalizeRoomCode(roomCode) || generateRoomCode();
+    this.pendingJoinCode = '';
+    this.hostRoomCode = normalizeRoomCode(roomCode) || generateRoomCode();
+    this.roomCode = this.hostRoomCode;
     this.activeTransportPolicy = resolved.policy;
     this.lastError = null;
     this.diagnostics.signalingServer = this._describeSignaling();
@@ -658,9 +676,11 @@ export class ConnectionManager {
       if (token !== this.sessionToken) return;
       const peerId = `${ROOM_PREFIX}${this.roomCode}`;
       const opts = this._buildPeerOptions(resolved.policy, iceServers);
-      const modeLabel = this.settings.connectionMode === 'relay'
-        ? (resolved.hasTurn ? 'A distanza (STUN + TURN)' : 'A distanza (fallback P2P diretto)')
-        : 'Vicino (P2P locale / STUN)';
+      const modeLabel = this.settings.connectionMode === 'auto'
+        ? (resolved.hasTurn ? 'Auto (Locale/P2P + fallback TURN)' : 'Auto (Locale/P2P)')
+        : (this.settings.connectionMode === 'relay'
+          ? (resolved.hasTurn ? 'A distanza (STUN + TURN)' : 'A distanza (fallback P2P diretto)')
+          : 'Vicino (P2P locale / STUN)');
       this.logger.info('Conn', `Creazione stanza ${this.roomCode} (${modeLabel})`, this.diagnostics.signalingServer);
 
       try {
@@ -771,28 +791,40 @@ export class ConnectionManager {
     const token = ++this.sessionToken;
     this._teardownPeer();
 
+    // Keep `this.roomCode` unchanged until the connection actually opens
     this.role = 'guest';
-    this.roomCode = targetCode;
+    this.pendingJoinCode = targetCode;
     this.activeTransportPolicy = policy;
     this.lastError = null;
     this.guestDialed = false;
     this.diagnostics.signalingServer = this._describeSignaling();
     this.diagnostics.activePolicy = policy;
 
-    this._emit('room', { roomCode: this.roomCode, role: 'guest' });
+    const isAutoDirectPhase = this.settings.connectionMode === 'auto' && !forcePolicy;
+    const includeTurn = !isAutoDirectPhase && (
+      policy === 'relay'
+      || this.settings.connectionMode === 'relay'
+    );
 
     const nextState = policy === 'relay' ? ConnectionState.CONNECTING_RELAY : ConnectionState.CONNECTING_DIRECT;
-    this.fsm.transitionTo(nextState, { roomCode: this.roomCode, role: 'guest', policy });
+    const statusMessage = policy === 'relay'
+      ? `Connessione tramite TURN alla stanza ${targetCode}...`
+      : (isAutoDirectPhase
+        ? `Tentativo locale/P2P verso la stanza ${targetCode}...`
+        : `Connessione alla stanza ${targetCode}...`);
+    this.fsm.transitionTo(nextState, { roomCode: targetCode, role: 'guest', policy, message: statusMessage });
 
     const dialPeer = (iceServers) => {
       if (token !== this.sessionToken) return;
       const guestId = `${GUEST_PREFIX}${generateRoomCode(6).toLowerCase()}-${Date.now().toString(36).slice(-4)}`;
-      const hostPeerId = `${ROOM_PREFIX}${this.roomCode}`;
+      const hostPeerId = `${ROOM_PREFIX}${targetCode}`;
       const opts = this._buildPeerOptions(policy, iceServers);
 
-      this.logger.info('Conn', `Connessione a stanza ${this.roomCode} (${policy === 'relay' ? 'Relay TURN' : 'P2P Diretto'})`, this.diagnostics.signalingServer);
+      this.logger.info('Conn', `Connessione a stanza ${targetCode} (${policy === 'relay' ? 'Relay TURN' : 'P2P Locale/Diretto'})`, this.diagnostics.signalingServer);
 
-      const timeoutMs = policy === 'relay' ? RELAY_CONNECT_TIMEOUT_MS : DIRECT_CONNECT_TIMEOUT_MS;
+      const timeoutMs = policy === 'relay'
+        ? RELAY_CONNECT_TIMEOUT_MS
+        : (isAutoDirectPhase ? this.autoDirectTimeoutMs : DIRECT_CONNECT_TIMEOUT_MS);
       this.connectTimer = setTimeout(() => {
         if (token !== this.sessionToken || this.isConnected()) return;
         this._handleDialFailure(targetCode, policy, {
@@ -800,8 +832,8 @@ export class ConnectionManager {
           title: policy === 'relay' ? 'Timeout connessione Cloud Relay (TURN)' : 'Timeout connessione P2P diretta',
           detail: `Nessuna risposta WebRTC entro ${Math.round(timeoutMs / 1000)} secondi.`,
           hint: policy === 'relay'
-            ? 'Controlla la raggiungibilità e le credenziali del server TURN nella scheda Tecnico.'
-            : 'I due dispositivi potrebbero trovarsi su reti diverse o dietro un NAT restrittivo. Configura un server TURN nella modalità "A distanza".'
+            ? 'Controlla la raggiungibilità e le credenziali del server TURN.'
+            : 'I due dispositivi potrebbero trovarsi su reti diverse o dietro un NAT restrittivo. Configura un server TURN tramite "Configura accesso remoto".'
         });
       }, timeoutMs);
 
@@ -871,27 +903,32 @@ export class ConnectionManager {
       }
     };
 
-    if (this._needsAsyncWorkerFetch()) {
-      this._resolveIceServersAsync(policy).then(dialPeer);
+    if (this._needsAsyncWorkerFetch(includeTurn)) {
+      this._resolveIceServersAsync(policy, includeTurn).then(dialPeer);
     } else {
-      dialPeer(this._buildIceServers(policy));
+      dialPeer(this._buildIceServers(policy, includeTurn));
     }
   }
 
   _handleDialFailure(targetCode, currentPolicy, errorObj) {
     if (this.settings.connectionMode === 'auto' && currentPolicy === 'all') {
-      if (hasValidTurnConfig(this.settings)) {
-        this.logger.warn('Conn', 'P2P diretto fallito: avvio fallback automatico su Cloud Relay (TURN)...', errorObj.detail);
+      const activeTurn = getActiveTurnConfig(this.settings);
+      if (activeTurn) {
+        this.logger.warn(
+          'Conn',
+          `Connessione locale/P2P non riuscita: passaggio automatico a TURN (${activeTurn.label})...`,
+          errorObj.detail
+        );
         this.fsm.transitionTo(ConnectionState.FALLBACK_RELAY, {
           roomCode: targetCode,
-          message: 'Passaggio automatico a Cloud Relay (TURN)...'
+          message: `Rete locale non riuscita: tentativo automatico con TURN (${activeTurn.label})...`
         });
         this.joinRoom(targetCode, 'relay');
         return;
       }
       this._setError({
         ...errorObj,
-        hint: 'Fallback automatico a Relay non disponibile perché nessun server TURN è configurato. Inserisci un server TURN nella scheda Tecnico oppure verifica che entrambi i dispositivi siano sulla stessa rete Wi-Fi.'
+        hint: 'Fallback automatico su TURN non disponibile perché nessun server TURN è configurato. Configura un provider tramite "Configura accesso remoto" oppure verifica che entrambi i dispositivi siano sulla stessa rete Wi-Fi.'
       });
       return;
     }
@@ -913,6 +950,12 @@ export class ConnectionManager {
       }
       if (conn.peerConnection) {
         this._bindPeerConnectionEvents(conn.peerConnection, token);
+      }
+
+      if (this.role === 'guest' && this.pendingJoinCode) {
+        this.roomCode = this.pendingJoinCode;
+        this.pendingJoinCode = '';
+        this._emit('room', { roomCode: this.roomCode, role: 'guest' });
       }
 
       const profile = detectDeviceProfile();
@@ -996,11 +1039,12 @@ export class ConnectionManager {
       updateStates();
       this.logger.info('ICE', `Stato ICE: ${pc.iceConnectionState}`);
       if (pc.iceConnectionState === 'failed' && this.role === 'guest' && !this.isConnected()) {
-        this._handleDialFailure(this.roomCode, this.activeTransportPolicy, {
+        const dialTarget = this.pendingJoinCode || this.roomCode;
+        this._handleDialFailure(dialTarget, this.activeTransportPolicy, {
           code: 'ICE_FAILED',
           title: 'Connessione ICE fallita',
           detail: 'Impossibile trovare un percorso di rete utilizzabile tra i due dispositivi.',
-          hint: 'Verifica di essere sulla stessa Wi-Fi o configura un server TURN nella scheda Tecnico.'
+          hint: 'Verifica di essere sulla stessa Wi-Fi o configura un server TURN tramite "Configura accesso remoto".'
         });
       }
     });
@@ -1273,14 +1317,16 @@ export class ConnectionManager {
       this.enterOfflineMode();
       return;
     }
-    if (this.role === 'guest' && this.roomCode) {
-      this.joinRoom(this.roomCode);
+    const guestTarget = this.pendingJoinCode || this.roomCode;
+    if (this.role === 'guest' && guestTarget) {
+      this.joinRoom(guestTarget);
     } else {
-      this.startHost(this.roomCode || generateRoomCode());
+      this.startHost(this.hostRoomCode || this.roomCode || generateRoomCode());
     }
   }
 
   newRoom() {
+    this.pendingJoinCode = '';
     if (this.settings.connectionMode === 'offline' || this.offlineModeActive) {
       this.enterOfflineMode();
       return;
@@ -1289,6 +1335,7 @@ export class ConnectionManager {
   }
 
   disconnect() {
+    this.pendingJoinCode = '';
     this.sessionToken += 1;
     this._teardownPeer();
     if (this.settings.connectionMode === 'offline' || this.offlineModeActive) {

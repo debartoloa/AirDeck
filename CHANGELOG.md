@@ -3,6 +3,20 @@
 All notable changes to **AirDeck** are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/lang/v2.0.0.html).
 
+## [0.11.0] - 2026-12-29
+
+### Added
+- **AUTO connection mode (Local/P2P → automatic TURN fallback):**
+  - Added **Auto (Recommended)** as the default mode in the pairing screen (full-width `span-2` card above **Nearby** and **Remote**).
+  - When joining a room in **Auto** mode, AirDeck attempts a fast direct/local P2P connection first (`6s` timeout, STUN/LAN only); if it times out or ICE fails, it automatically falls back via `FALLBACK_RELAY -> CONNECTING_RELAY` using the configured **Cloudflare Worker** or **Metered.ca** TURN profile.
+  - Shows the compact TURN status bar and **Configure remote access** modal trigger in both **Auto** and **Remote** modes.
+- **Interactive Screen Wake Lock (always-on screen):**
+  - Converted the header **`Wake` / `Wake off`** chip (`#wakelock-badge`) into a 1-tap toggle synced with `settings.wakeLockEnabled`.
+  - Added automatic first-gesture (`pointerdown`) retry in `WakeLockManager` for browsers that block Wake Lock requests before user interaction.
+
+### Fixed
+- **Guest room code no longer overwritten before connecting:** entering a room code in **Join a Room** keeps the device's own room code unchanged while dialing or if the connection fails; `roomCode` and the displayed room badge/QR update **only** once the WebRTC `DataChannel` actually opens.
+
 ## [0.10.0] - 2026-12-28
 
 ### Added

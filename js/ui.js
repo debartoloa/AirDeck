@@ -18,6 +18,7 @@ import {
 } from './storage.js';
 
 const MODE_LABELS = {
+  auto: 'Auto',
   direct: 'Vicino',
   relay: 'A distanza'
 };
@@ -60,6 +61,7 @@ export class AirDeckUI {
       footerVersion: document.getElementById('footer-version'),
       modePill: document.getElementById('connection-mode-pill'),
       wakeBadge: document.getElementById('wakelock-badge'),
+      wakeBadgeLabel: document.getElementById('wakelock-badge-label'),
       installBtn: document.getElementById('btn-install-pwa'),
       installGuideBanner: document.getElementById('install-guide-banner'),
       installGuideText: document.getElementById('install-guide-text'),
@@ -248,9 +250,15 @@ export class AirDeckUI {
     this._bindLogControls();
     this._bindInstallPrompt();
     this._bindUpdateControls();
+    this._bindWakeLockToggle();
 
     this.applySettingsToUI(this.settings);
     this.renderScreenState(this.screenManager.getSnapshot());
+    this.renderWakeLockStatus({
+      supported: this.wakeLockManager.isSupported(),
+      enabled: this.settings.wakeLockEnabled,
+      active: this.wakeLockManager.isActive()
+    });
   }
 
   _initVersion() {
@@ -1038,7 +1046,7 @@ export class AirDeckUI {
 
   applySettingsToUI(settings) {
     this.settings = settings;
-    this.el.modePill.textContent = MODE_LABELS[settings.connectionMode] || 'Vicino';
+    this.el.modePill.textContent = MODE_LABELS[settings.connectionMode] || 'Auto';
     this.el.chunkSizePill.textContent = `Chunk ${settings.chunkSizeKb} KB`;
 
     const modeCards = Array.from(this.el.modeGrid.querySelectorAll('.select-card'));
@@ -1046,18 +1054,21 @@ export class AirDeckUI {
       card.classList.toggle('selected', card.dataset.mode === settings.connectionMode);
     }
 
-    const isRemote = settings.connectionMode === 'relay';
+    const usesTurn = settings.connectionMode === 'relay' || settings.connectionMode === 'auto';
+    const isAuto = settings.connectionMode === 'auto';
     const turnState = loadTurnState();
     const activeTurn = getActiveTurnConfig(settings);
     const hasTurn = Boolean(activeTurn);
     const bothSaved = turnState.configured.worker && turnState.configured.metered;
-    const showWarning = isRemote && (!hasTurn || Boolean(this.lastWorkerWarning));
+    const showWarning = usesTurn && (!hasTurn || Boolean(this.lastWorkerWarning));
 
-    this.el.remoteTurnPanel.classList.toggle('hidden', !isRemote);
+    this.el.remoteTurnPanel.classList.toggle('hidden', !usesTurn);
     this.el.remoteTurnMissingWarning.classList.toggle('hidden', !showWarning);
     if (showWarning) {
       this.el.remoteTurnWarningText.textContent = !hasTurn
-        ? 'Nessun server TURN configurato: la connessione tenterà il collegamento diretto, ma potrebbe non riuscire tra reti mobili o firewall restrittivi.'
+        ? (isAuto
+          ? 'Nessun server TURN configurato: Auto proverà solo la rete locale/P2P. Configura un server TURN per abilitare il fallback automatico su reti diverse o 4G/5G.'
+          : 'Nessun server TURN configurato: la connessione tenterà il collegamento diretto, ma potrebbe non riuscire tra reti mobili o firewall restrittivi.')
         : this.lastWorkerWarning;
     }
 
@@ -1067,7 +1078,7 @@ export class AirDeckUI {
     this.el.remoteTurnStatusPill.classList.toggle('is-active', hasTurn);
     this.el.remoteTurnStatusPill.classList.toggle('is-none', !hasTurn);
 
-    this.el.homeTurnSwitcher.classList.toggle('hidden', !(isRemote && bothSaved));
+    this.el.homeTurnSwitcher.classList.toggle('hidden', !(usesTurn && bothSaved));
     const homePills = Array.from(this.el.homeTurnSwitcher.querySelectorAll('.switch-pill'));
     for (const pill of homePills) {
       pill.classList.toggle('active', pill.dataset.provider === turnState.active);
@@ -1225,8 +1236,27 @@ export class AirDeckUI {
     }
   }
 
+  _bindWakeLockToggle() {
+    if (!this.el.wakeBadge) return;
+    this.el.wakeBadge.addEventListener('click', async () => {
+      const nextEnabled = await this.wakeLockManager.toggle();
+      this.settings = this.onSaveSettings({ wakeLockEnabled: nextEnabled });
+      this.el.settingWakeLock.checked = Boolean(nextEnabled);
+    });
+  }
+
   renderWakeLockStatus({ supported, enabled, active }) {
-    this.el.wakeBadge.classList.toggle('hidden', !(supported && enabled && active));
+    if (!this.el.wakeBadge) return;
+    this.el.wakeBadge.classList.toggle('hidden', !supported);
+    const isOn = Boolean(enabled && active);
+    this.el.wakeBadge.classList.toggle('is-off', !isOn);
+    this.el.wakeBadge.setAttribute('aria-pressed', String(isOn));
+    this.el.wakeBadge.title = isOn
+      ? 'Schermo sempre acceso attivo (tocca per disattivare)'
+      : 'Schermo sempre acceso disattivato (tocca per attivare)';
+    if (this.el.wakeBadgeLabel) {
+      this.el.wakeBadgeLabel.textContent = isOn ? 'Wake' : 'Wake off';
+    }
   }
 
   renderTransfers(transfers) {

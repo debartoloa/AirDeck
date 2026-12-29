@@ -19,8 +19,16 @@ export class WakeLockManager {
       }
     };
 
+    // Some mobile browsers require a user gesture before granting wakeLock on first load
+    this._handleUserGesture = () => {
+      if (this.enabled && this.supported && !this.active) {
+        this.request();
+      }
+    };
+
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this._handleVisibilityChange);
+      document.addEventListener('pointerdown', this._handleUserGesture, { passive: true });
     }
   }
 
@@ -100,9 +108,15 @@ export class WakeLockManager {
     }
   }
 
+  async toggle() {
+    await this.setEnabled(!this.enabled);
+    return this.enabled;
+  }
+
   destroy() {
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this._handleVisibilityChange);
+      document.removeEventListener('pointerdown', this._handleUserGesture);
     }
     this.release();
   }
