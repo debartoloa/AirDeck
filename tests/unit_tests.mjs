@@ -99,8 +99,8 @@ class MockPeer extends MockEmitter {
 
 console.log('Running AirDeck unit tests...');
 
-await test('APP_VERSION is valid pre-release v0.11.0 and includes Cloudflare STUN default', () => {
-  assert.equal(APP_VERSION, '0.11.0');
+await test('APP_VERSION is valid pre-release v0.12.0 and includes Cloudflare STUN default', () => {
+  assert.equal(APP_VERSION, '0.12.0');
   assert.equal(DEFAULT_STUN_SERVERS.includes('stun:stun.cloudflare.com:3478'), true);
   assert.equal(DEFAULT_STUN_SERVERS.includes('stun:stun.l.google.com:19302'), true);
   assert.equal(MEDIA_ICE_GRACE_MS, 3000);
@@ -874,6 +874,60 @@ await test('ConnectionManager AUTO mode tries local/P2P first then falls back au
   } finally {
     globalThis.Peer = prevPeer;
     clearTurnCredentials();
+  }
+});
+
+await test('ConnectionManager heartbeat detects silent disconnect and preserves Host roomCode', async () => {
+  const prevPeer = globalThis.Peer;
+  let lastPeer = null;
+  globalThis.Peer = class extends MockPeer {
+    constructor(id) {
+      super(id);
+      lastPeer = this;
+    }
+  };
+
+  try {
+    const logger = new DiagnosticLogger(50);
+    const fsm = new ConnectionFSM(logger);
+    const disconnects = [];
+    const cm = new ConnectionManager({
+      fsm,
+      logger,
+      settings: { ...loadSettings(), connectionMode: 'direct' },
+      heartbeatIntervalMs: 15,
+      heartbeatTimeoutMs: 45,
+      onEvent: (type, payload) => {
+        if (type === 'disconnected') disconnects.push(payload);
+      }
+    });
+
+    cm.startHost('MADR42');
+    lastPeer.emit('open', 'airdeck-room-MADR42');
+    const conn = new MockDataConn('airdeck-guest-999');
+    lastPeer.emit('connection', conn);
+    conn.open = true;
+    conn.emit('open');
+    assert.equal(fsm.getState(), ConnectionState.CONNECTED);
+
+    // Ping replies with pong and keeps connection alive
+    conn.emit('data', JSON.stringify({ type: 'ping', ts: 123 }));
+    assert.equal(conn.sent.some((s) => typeof s === 'string' && s.includes('"type":"pong"')), true);
+
+    // Stop sending pong / data -> heartbeat watchdog must detect silent disconnect
+    await new Promise((r) => setTimeout(r, 85));
+
+    assert.equal(disconnects.length, 1);
+    assert.equal(disconnects[0].role, 'host');
+    assert.equal(disconnects[0].roomCode, 'MADR42');
+    assert.equal(disconnects[0].hostPreserved, true);
+    // Host room code MUST NOT change and FSM returns to HOST_WAITING
+    assert.equal(cm.getRoomCode(), 'MADR42');
+    assert.equal(fsm.getState(), ConnectionState.HOST_WAITING);
+
+    cm.destroy();
+  } finally {
+    globalThis.Peer = prevPeer;
   }
 });
 

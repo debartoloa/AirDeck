@@ -176,8 +176,13 @@ function bootstrap() {
         transferManager.handleBinaryData(payload);
       } else if (eventType === 'incoming-call' && screenManager) {
         screenManager.handleIncomingCall(payload.call);
-      } else if (eventType === 'disconnected' && screenManager) {
-        screenManager.resetOnDisconnect();
+      } else if (eventType === 'disconnected') {
+        if (screenManager) {
+          screenManager.resetOnDisconnect();
+        }
+        if (ui && !payload.offline) {
+          ui.showDisconnectModal(payload);
+        }
       } else if ((eventType === 'peer-info' || eventType === 'connected') && ui) {
         ui.renderState({
           state: fsm.getState(),

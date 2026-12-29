@@ -3,6 +3,14 @@
 All notable changes to **AirDeck** are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/lang/v2.0.0.html).
 
+## [0.12.0] - 2026-12-29
+
+### Added
+- **Periodic connection watchdog (ping/pong heartbeat) & Disconnection modal:**
+  - `ConnectionManager` sends lightweight `{ type: 'ping' }` / `{ type: 'pong' }` checks every `5s` while connected and monitors `DataChannel` + ICE health (`12s` inactivity timeout) to detect silent peer drops quickly.
+  - Displays a dedicated **Connection lost** modal popup (`#disconnect-modal-backdrop`) with the specific cause; auto-closes if the peer reconnects.
+  - **Host room code preserved:** on disconnection (whether detected by heartbeat, remote close, or local disconnect), the host device **never changes its room code** and stays ready in `HOST_WAITING` so the guest can reconnect immediately (only **Regenerate** creates a new code).
+
 ## [0.11.0] - 2026-12-29
 
 ### Added

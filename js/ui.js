@@ -133,6 +133,12 @@ export class AirDeckUI {
       btnModalDeleteTurn: document.getElementById('btn-modal-delete-turn'),
       modalTurnFeedback: document.getElementById('modal-turn-feedback'),
       modalTurnDocsLink: document.getElementById('modal-turn-docs-link'),
+      disconnectModalBackdrop: document.getElementById('disconnect-modal-backdrop'),
+      disconnectModalSubtitle: document.getElementById('disconnect-modal-subtitle'),
+      disconnectModalMessage: document.getElementById('disconnect-modal-message'),
+      btnCloseDisconnectModal: document.getElementById('btn-close-disconnect-modal'),
+      btnDisconnectModalReconnect: document.getElementById('btn-disconnect-modal-reconnect'),
+      btnDisconnectModalOk: document.getElementById('btn-disconnect-modal-ok'),
       onlinePairingLayout: document.getElementById('online-pairing-layout'),
       offlinePairingCard: document.getElementById('offline-pairing-card'),
       btnOfflineReset: document.getElementById('btn-offline-reset'),
@@ -251,6 +257,7 @@ export class AirDeckUI {
     this._bindInstallPrompt();
     this._bindUpdateControls();
     this._bindWakeLockToggle();
+    this._bindDisconnectModal();
 
     this.applySettingsToUI(this.settings);
     this.renderScreenState(this.screenManager.getSnapshot());
@@ -1026,6 +1033,58 @@ export class AirDeckUI {
     });
   }
 
+  _bindDisconnectModal() {
+    if (!this.el.disconnectModalBackdrop) return;
+
+    const closeModal = () => this.hideDisconnectModal();
+    this.el.btnCloseDisconnectModal.addEventListener('click', closeModal);
+    this.el.btnDisconnectModalOk.addEventListener('click', closeModal);
+    this.el.disconnectModalBackdrop.addEventListener('click', (event) => {
+      if (event.target === this.el.disconnectModalBackdrop) closeModal();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !this.el.disconnectModalBackdrop.classList.contains('hidden')) {
+        closeModal();
+      }
+    });
+
+    this.el.btnDisconnectModalReconnect.addEventListener('click', () => {
+      this.hideDisconnectModal();
+      this.hideError();
+      this.connectionManager.retry();
+    });
+  }
+
+  showDisconnectModal({ roomCode = '', role = 'host', reason = '', remoteName = 'Dispositivo remoto' } = {}) {
+    if (!this.el.disconnectModalBackdrop) return;
+    const isHost = role === 'host';
+    const detail = reason || 'Collegamento WebRTC interrotto.';
+
+    if (isHost) {
+      this.el.disconnectModalSubtitle.textContent = `${remoteName} si è disconnesso.`;
+      this.el.disconnectModalMessage.textContent = `${detail} Il codice stanza ${roomCode || this.connectionManager.getRoomCode()} è rimasto invariato: l'altro dispositivo può riconnettersi subito.`;
+      this.el.btnDisconnectModalReconnect.classList.add('hidden');
+      this.el.btnDisconnectModalOk.classList.remove('btn-secondary');
+      this.el.btnDisconnectModalOk.classList.add('btn-primary', 'span-2');
+      this.el.btnDisconnectModalOk.textContent = 'OK, resta in attesa';
+    } else {
+      this.el.disconnectModalSubtitle.textContent = `Disconnesso da ${remoteName}.`;
+      this.el.disconnectModalMessage.textContent = `${detail} Premi "Riconnetti" per rientrare nella stanza ${roomCode || ''}.`;
+      this.el.btnDisconnectModalReconnect.classList.remove('hidden');
+      this.el.btnDisconnectModalOk.classList.remove('btn-primary', 'span-2');
+      this.el.btnDisconnectModalOk.classList.add('btn-secondary');
+      this.el.btnDisconnectModalOk.textContent = 'Chiudi';
+    }
+
+    this.el.disconnectModalBackdrop.classList.remove('hidden');
+  }
+
+  hideDisconnectModal() {
+    if (this.el.disconnectModalBackdrop) {
+      this.el.disconnectModalBackdrop.classList.add('hidden');
+    }
+  }
+
   showUpdateBanner(version = null) {
     this.el.updateBannerTitle.textContent = version
       ? `Nuova versione disponibile (v${version})`
@@ -1170,6 +1229,7 @@ export class AirDeckUI {
       this.el.statusLabel.textContent = `Connesso a ${remoteName}`;
       this.el.statusSublabel.textContent = `Stanza ${this.connectionManager.getRoomCode()} • Canale dati sicuro WebRTC`;
       this.hideError();
+      this.hideDisconnectModal();
     } else if (isWaiting) {
       this.el.statusLabel.textContent = 'In attesa del secondo dispositivo...';
       this.el.statusSublabel.textContent = context.message || `Scansiona il QR o digita ${this.connectionManager.getRoomCode()} sull'altro dispositivo`;

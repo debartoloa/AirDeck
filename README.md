@@ -10,10 +10,10 @@
 
 <p>
   <a href="https://debartoloa.github.io/AirDeck/"><img src="https://img.shields.io/badge/Live_Demo-GitHub_Pages-2563eb?style=for-the-badge&logo=github&logoColor=white" alt="Live Demo" /></a>
-  <img src="https://img.shields.io/badge/version-v0.11.0-0ea5e9?style=for-the-badge" alt="Version v0.11.0" />
+  <img src="https://img.shields.io/badge/version-v0.12.0-0ea5e9?style=for-the-badge" alt="Version v0.12.0" />
   <img src="https://img.shields.io/badge/PWA-Zero--Build-16a34a?style=for-the-badge&logo=pwa&logoColor=white" alt="Zero-Build PWA" />
   <img src="https://img.shields.io/badge/WebRTC-P2P_%2F_TURN-6366f1?style=for-the-badge&logo=webrtc&logoColor=white" alt="WebRTC" />
-  <img src="https://img.shields.io/badge/tests-29%2F29_passing-16a34a?style=for-the-badge" alt="29/29 Tests Passing" />
+  <img src="https://img.shields.io/badge/tests-30%2F30_passing-16a34a?style=for-the-badge" alt="30/30 Tests Passing" />
   <a href="./THIRD_PARTY_LICENSES.md"><img src="https://img.shields.io/badge/license-MIT-475569?style=for-the-badge" alt="MIT License" /></a>
 </p>
 
@@ -56,12 +56,12 @@
 
 | Area | Capabilities |
 | :--- | :--- |
-| **Instant Pairing** | Auto-generated 6-character room code, crisp inline **SVG QR Code**, direct shareable URL (`?room=XXXXXX`), manual code join, and Web Share API support. |
+| **Instant Pairing** | Auto-generated 6-character room code, crisp inline **SVG QR Code**, direct shareable URL (`?room=XXXXXX`), manual code join, Web Share API, and periodic **ping/pong heartbeat watchdog** with disconnection alert modal (preserving the host's room code). |
 | **Bidirectional File Transfer** | Reliable, ordered `RTCDataChannel` with configurable **16 / 32 / 64 KB** binary chunking, strict **backpressure** (`bufferedAmountLowThreshold = 256 KB`), drag & drop multi-file queue, live progress/speed (`MB/s`), cancel support, and optional auto-download. |
 | **Shared Clipboard** | Send text snippets, notes, and links instantly in both directions with a session history and 1-click copy. |
 | **Screen Mirroring** | Unidirectional `getDisplayMedia()` streaming with seamless role swap (`screen-takeover`), optional system audio, **Picture-in-Picture**, and **1-click fullscreen** (click directly on the video or the floating **Fullscreen / Exit** overlay button) with WebKit, iOS `<video>`, and adaptive CSS pseudo-fullscreen fallback. |
 | **iOS Background Resilience** | Automatic detection of non-Safari iOS browsers (`WKWebView`), optional **VoIP Microphone Keep-Alive**, on-demand **160x32 PiP Keep-Alive** canvas pill, 1-tap header **Screen Wake Lock** toggle (`Wake` / `Wake off` with `visibilitychange` & first-gesture retry), signaling backoff retries (`1s / 2s / 4s / 8s`), and a **3-second ICE freeze tolerance**. |
-| **Auto-Updating PWA** | Network-First Service Worker (`airdeck-v0.11.0`) with isolated `/AirDeck/` scope, full offline app-shell precache, automatic update checks (on load, `visibilitychange`, and every 30 min), non-blocking **Update Available** banner, and manual check button. |
+| **Auto-Updating PWA** | Network-First Service Worker (`airdeck-v0.12.0`) with isolated `/AirDeck/` scope, full offline app-shell precache, automatic update checks (on load, `visibilitychange`, and every 30 min), non-blocking **Update Available** banner, and manual check button. |
 | **Technical Diagnostics** | Live FSM & ICE state readout, detected transport type (`P2P Local`, `P2P Direct`, `Cloud Relay`), RTT latency, ICE candidates, TX/RX byte counters, timestamped event log (copy/clear), and custom signaling/STUN/TURN settings. |
 
 ---
@@ -209,7 +209,7 @@ Metered.ca provides quick static TURN credentials with a free Open Relay tier �
 AirDeck/
 ├── index.html                  # PWA shell, iOS standalone meta, inline Base64 apple-touch-icon
 ├── manifest.json               # Web App Manifest (isolated /AirDeck/ scope, PNG icons + screenshots)
-├── sw.js                       # Network-First Service Worker (airdeck-v0.11.0) with offline precache
+├── sw.js                       # Network-First Service Worker (airdeck-v0.12.0) with offline precache
 ├── .nojekyll                   # Enables serving .well-known/ on GitHub Pages
 ├── .well-known/assetlinks.json # Android TWA Digital Asset Links placeholder
 ├── css/
@@ -232,7 +232,7 @@ AirDeck/
 │   └── ARCHITECTURE.md         # FSM diagram, wire protocol, mirroring & PWA update internals
 ├── tests/
 │   ├── README.md               # CLI test suite documentation
-│   ├── unit_tests.mjs          # Node.js ES module unit tests (29 tests)
+│   ├── unit_tests.mjs          # Node.js ES module unit tests (30 tests)
 │   └── run_all.sh              # End-to-end static, syntax, CDN & HTTP smoke test runner
 ├── start.bat                   # Local dev server launcher (Windows)
 ├── start.sh                    # Local dev server launcher (Linux / macOS)
@@ -270,7 +270,7 @@ chmod +x tests/run_all.sh
 ./tests/run_all.sh
 ```
 
-The runner checks required PWA files, `manifest.json` & `.well-known/assetlinks.json` compliance, inline Base64 `apple-touch-icon`, `v0.11.0` version alignment, `node --check` syntax on all JS files, all **29 unit tests**, CDN HTTP 200 reachability, and local HTTP smoke routes. See **[`tests/README.md`](./tests/README.md)** for details.
+The runner checks required PWA files, `manifest.json` & `.well-known/assetlinks.json` compliance, inline Base64 `apple-touch-icon`, `v0.12.0` version alignment, `node --check` syntax on all JS files, all **30 unit tests**, CDN HTTP 200 reachability, and local HTTP smoke routes. See **[`tests/README.md`](./tests/README.md)** for details.
 
 ---
 

@@ -15,6 +15,8 @@ import {
   AUTO_DIRECT_TIMEOUT_MS,
   DIRECT_CONNECT_TIMEOUT_MS,
   GUEST_PREFIX,
+  HEARTBEAT_INTERVAL_MS,
+  HEARTBEAT_TIMEOUT_MS,
   RELAY_CONNECT_TIMEOUT_MS,
   ROOM_PREFIX,
   SIGNALING_RETRY_DELAYS_MS,
@@ -135,7 +137,9 @@ export class ConnectionManager {
     settings,
     onEvent,
     retryDelaysMs = SIGNALING_RETRY_DELAYS_MS,
-    autoDirectTimeoutMs = AUTO_DIRECT_TIMEOUT_MS
+    autoDirectTimeoutMs = AUTO_DIRECT_TIMEOUT_MS,
+    heartbeatIntervalMs = HEARTBEAT_INTERVAL_MS,
+    heartbeatTimeoutMs = HEARTBEAT_TIMEOUT_MS
   }) {
     this.fsm = fsm;
     this.logger = logger;
@@ -147,6 +151,12 @@ export class ConnectionManager {
     this.autoDirectTimeoutMs = typeof autoDirectTimeoutMs === 'number' && autoDirectTimeoutMs > 0
       ? autoDirectTimeoutMs
       : AUTO_DIRECT_TIMEOUT_MS;
+    this.heartbeatIntervalMs = typeof heartbeatIntervalMs === 'number' && heartbeatIntervalMs > 0
+      ? heartbeatIntervalMs
+      : HEARTBEAT_INTERVAL_MS;
+    this.heartbeatTimeoutMs = typeof heartbeatTimeoutMs === 'number' && heartbeatTimeoutMs > 0
+      ? heartbeatTimeoutMs
+      : HEARTBEAT_TIMEOUT_MS;
 
     this.peer = null;
     this.dataConn = null;
@@ -162,6 +172,9 @@ export class ConnectionManager {
     this.lastError = null;
     this.connectTimer = null;
     this.statsTimer = null;
+    this.heartbeatTimer = null;
+    this.lastActivityAt = 0;
+    this.disconnectNotified = false;
     this.signalingRetryTimer = null;
     this.signalingRetryCount = 0;
     this.signalingDeferredInBackground = false;
@@ -419,7 +432,111 @@ export class ConnectionManager {
       clearInterval(this.statsTimer);
       this.statsTimer = null;
     }
+    this._stopHeartbeat();
     this._clearSignalingRetryTimer();
+  }
+
+  _startHeartbeat(token) {
+    this._stopHeartbeat();
+    this.lastActivityAt = Date.now();
+    this.disconnectNotified = false;
+
+    this.heartbeatTimer = setInterval(() => {
+      if (token !== this.sessionToken) {
+        this._stopHeartbeat();
+        return;
+      }
+
+      const dc = this.getDataChannel();
+      const dcClosed = !this.isConnected() || Boolean(dc && dc.readyState && dc.readyState !== 'open');
+      const pc = this.offlinePeer
+        ? this.offlinePeer.getPeerConnection()
+        : this.dataConn?.peerConnection;
+      const iceDead = Boolean(pc && (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed'));
+      const elapsed = Date.now() - this.lastActivityAt;
+      const timedOut = elapsed >= this.heartbeatTimeoutMs;
+
+      if (dcClosed || iceDead || timedOut) {
+        const reason = timedOut
+          ? 'Nessuna risposta dal dispositivo remoto (timeout verifica connessione)'
+          : (iceDead ? 'Collegamento di rete interrotto (ICE)' : 'Canale dati chiuso');
+        this._handleUnexpectedDisconnect(token, reason);
+        return;
+      }
+
+      this.sendControl({ type: 'ping', ts: Date.now() });
+    }, this.heartbeatIntervalMs);
+  }
+
+  _stopHeartbeat() {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+  }
+
+  _handleUnexpectedDisconnect(token, reason = 'Connessione interrotta') {
+    if (token !== this.sessionToken || this.disconnectNotified) return;
+    this.disconnectNotified = true;
+
+    this._stopHeartbeat();
+    this._stopStatsPolling();
+
+    const prevRemoteName = this.remotePeerInfo?.deviceName || 'Dispositivo remoto';
+    this.remotePeerInfo = null;
+
+    if (this.dataConn) {
+      const staleConn = this.dataConn;
+      this.dataConn = null;
+      try {
+        staleConn.close();
+      } catch {
+        // Ignore close errors
+      }
+    }
+
+    this.logger.warn('Conn', `Disconnessione rilevata: ${reason}`);
+
+    if (this.role === 'host') {
+      // Preserve the host's room code — NEVER regenerate it on disconnect
+      const preservedCode = this.hostRoomCode || this.roomCode;
+      this.roomCode = preservedCode;
+      this._emit('disconnected', {
+        roomCode: preservedCode,
+        role: 'host',
+        reason,
+        remoteName: prevRemoteName,
+        hostPreserved: true
+      });
+
+      if (this.peer && !this.peer.destroyed) {
+        this.fsm.transitionTo(ConnectionState.HOST_WAITING, {
+          roomCode: preservedCode,
+          role: 'host',
+          message: `Dispositivo disconnesso. Codice stanza ${preservedCode} invariato: in attesa di riconnessione...`
+        });
+      } else {
+        this.startHost(preservedCode);
+      }
+    } else {
+      const targetCode = this.roomCode || this.pendingJoinCode;
+      if (targetCode) {
+        this.pendingJoinCode = targetCode;
+      }
+      this._emit('disconnected', {
+        roomCode: targetCode,
+        role: 'guest',
+        reason,
+        remoteName: prevRemoteName,
+        hostPreserved: false
+      });
+      this._setError({
+        code: 'PEER_DISCONNECTED',
+        title: 'Dispositivo disconnesso',
+        detail: reason,
+        hint: 'Premi "Riprova" per riconnetterti alla stanza oppure inserisci un altro codice.'
+      });
+    }
   }
 
   _teardownPeer() {
@@ -985,6 +1102,7 @@ export class ConnectionManager {
       });
 
       this._startStatsPolling(token);
+      this._startHeartbeat(token);
       this._emit('connected', { remote: this.remotePeerInfo, roomCode: this.roomCode });
     });
 
@@ -995,25 +1113,7 @@ export class ConnectionManager {
 
     conn.on('close', () => {
       if (token !== this.sessionToken) return;
-      this.logger.warn('Conn', 'Connessione DataChannel chiusa dal dispositivo remoto');
-      this._stopStatsPolling();
-      this.remotePeerInfo = null;
-      this._emit('disconnected', { roomCode: this.roomCode, role: this.role });
-
-      if (this.role === 'host' && this.peer && !this.peer.destroyed) {
-        this.fsm.transitionTo(ConnectionState.HOST_WAITING, {
-          roomCode: this.roomCode,
-          role: 'host',
-          message: 'Dispositivo disconnesso. In attesa di riconnessione...'
-        });
-      } else {
-        this._setError({
-          code: 'PEER_DISCONNECTED',
-          title: 'Dispositivo disconnesso',
-          detail: 'La sessione WebRTC è stata interrotta dall’altro dispositivo.',
-          hint: 'Premi "Riprova" per riconnetterti oppure crea una nuova stanza.'
-        });
-      }
+      this._handleUnexpectedDisconnect(token, 'Connessione chiusa dal dispositivo remoto');
     });
 
     conn.on('error', (err) => {
@@ -1054,12 +1154,21 @@ export class ConnectionManager {
   }
 
   _handleIncomingData(data) {
+    this.lastActivityAt = Date.now();
+
     if (typeof data === 'string') {
       let msg;
       try {
         msg = JSON.parse(data);
       } catch {
         this.logger.warn('Data', 'Ricevuto messaggio JSON non valido');
+        return;
+      }
+      if (msg.type === 'ping') {
+        this.sendControl({ type: 'pong', ts: msg.ts || Date.now() });
+        return;
+      }
+      if (msg.type === 'pong') {
         return;
       }
       if (msg.type === 'hello') {
@@ -1243,6 +1352,7 @@ export class ConnectionManager {
         version: APP_VERSION
       });
       this._startStatsPolling(token);
+      this._startHeartbeat(token);
       this._emit('connected', { remote: this.remotePeerInfo, roomCode: 'OFFLINE', offline: true });
     };
 
@@ -1335,14 +1445,16 @@ export class ConnectionManager {
   }
 
   disconnect() {
+    const keepHostCode = this.role === 'host' ? (this.hostRoomCode || this.roomCode) : '';
     this.pendingJoinCode = '';
+    this.disconnectNotified = true;
     this.sessionToken += 1;
     this._teardownPeer();
     if (this.settings.connectionMode === 'offline' || this.offlineModeActive) {
       this.enterOfflineMode();
       return;
     }
-    this.startHost(generateRoomCode());
+    this.startHost(keepHostCode || generateRoomCode());
   }
 
   reinitializeWithSettings(newSettings) {
